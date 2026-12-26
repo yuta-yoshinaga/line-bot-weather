@@ -63,6 +63,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
 - **HTTP entrypoints**: `/` (`GetWeather`) and `/callback` (`GetWeatherLine`) in [`cmd/server/main.go`](cmd/server/main.go).
 - Render build command must target `./cmd/server`.
+- Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
 - **Existing spelling**: `Contller` (`WeatherContller`, `WeatherLineContller`, and related files/methods) is intentional legacy naming — do not rename it opportunistically.
 
 ## Testing
