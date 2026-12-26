@@ -61,7 +61,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`) and DI wiring (`FactoryMethod.go`).
 
 - **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
-- **HTTP entrypoints**: `/` (`GetWeather`) and `/callback` (`GetWeatherLine`) in [`cmd/server/main.go`](cmd/server/main.go).
+- **HTTP entrypoints**: `/` (`GetWeather`), `/callback` (`GetWeatherLine`), and `/healthz` (Render health check; does not call the weather API) in [`cmd/server/main.go`](cmd/server/main.go).
 - Render build command must target `./cmd/server`.
 - Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
 
