@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [ develop, master ]
+  pull_request:
+    branches: [ develop ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  test-hooks:
+    name: Hook Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+
+      - name: Install goimports
+        run: go install golang.org/x/tools/cmd/goimports@v0.48.0
+
+      - name: Run hook tests
+        run: |
+          set -eo pipefail
+          found=0
+          output=$(mktemp)
+          trap 'rm -f "$output"' EXIT
+          for t in .claude/hooks/*.test.sh .agents/hooks/*.test.sh; do
+            [ -e "$t" ] || continue
+            found=$((found + 1))
+            echo "== $t"
+            bash "$t" | tee -a "$output"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "no hook tests were found -- the glob or the directory moved" >&2
+            exit 1
+          fi
+          echo "ran $found hook test file(s)"
+          skipped=$(grep -c '^skip ' "$output" 2>/dev/null || true)
+          if [ "${skipped:-0}" -gt 0 ]; then
+            echo "note: $skipped test file(s) skipped -- they verified nothing here"
+          fi
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          skip-cache: true
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Build
+        run: go build ./...
+
+      - name: Run tests with coverage
+        run: go test -coverprofile=coverage.out ./...
+
+      - name: Show total coverage
+        run: go tool cover -func=coverage.out | tail -n 1

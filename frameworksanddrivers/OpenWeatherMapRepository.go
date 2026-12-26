@@ -3,7 +3,7 @@ package frameworksanddrivers
 import (
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 
 	"github.com/yuta-yoshinaga/line-bot-weather/entities"
@@ -31,8 +31,8 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query
 		fmt.Println("HTTP GET error:", err)
 		return nil
 	}
-	defer resp.Body.Close()
-	byteArray, _ := ioutil.ReadAll(resp.Body)
+	defer func() { _ = resp.Body.Close() }()
+	byteArray, _ := io.ReadAll(resp.Body)
 	fmt.Println(string(byteArray))
 	jsonBytes := ([]byte)(byteArray)
 	if err := json.Unmarshal(jsonBytes, currentWeather); err != nil {
