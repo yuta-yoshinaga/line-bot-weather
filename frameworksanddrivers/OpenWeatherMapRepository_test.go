@@ -113,3 +113,18 @@ func TestOpenWeatherMapRepository_GetCurrentWeather_DoesNotLogAPIKey(t *testing.
 		})
 	}
 }
+
+func TestOpenWeatherMapRepository_DoesNotLogLocationResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"cod":200,"name":"NAME-MARKER","coord":{"lat":12.34,"lon":56.78}}`)
+	}))
+	defer server.Close()
+	output := captureStdout(t, func() {
+		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("lat=12.34&lon=56.78")
+		require.NotNil(t, weather)
+	})
+	assert.NotContains(t, output, "NAME-MARKER")
+	assert.NotContains(t, output, "12.34")
+	assert.NotContains(t, output, "56.78")
+	assert.Contains(t, output, "OpenWeatherMap status: 200")
+}
