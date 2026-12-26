@@ -12,6 +12,8 @@ import (
 	"github.com/line/line-bot-sdk-go/linebot"
 )
 
+const weatherLineUsageGuidance = "都道府県名（例: 大阪）か位置情報を送ると、その場所の天気をお知らせします。"
+
 // WeatherLineController LINE天気情報取得コントローラ
 type WeatherLineController struct {
 	WeatherController
@@ -61,7 +63,11 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 					continue
 				}
 				input.City = getCityNameASCII(message.Text)
-				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(weatherController.interactor.GetCurrentWeather(input))).Do(); err != nil {
+				reply := weatherLineUsageGuidance
+				if input.City != "" {
+					reply = weatherController.interactor.GetCurrentWeather(input)
+				}
+				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(reply)).Do(); err != nil {
 					log.Print(err)
 				}
 			case *linebot.LocationMessage:
@@ -175,8 +181,6 @@ func getCityNameASCII(text string) string {
 		res = "kagoshima,JP"
 	} else if strings.HasPrefix(text, "沖縄") {
 		res = "okinawa,JP"
-	} else {
-		res = "tokyo,JP"
 	}
 	return res
 }
