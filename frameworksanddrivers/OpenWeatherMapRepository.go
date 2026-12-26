@@ -2,9 +2,11 @@ package frameworksanddrivers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
+	"net/url"
 
 	"github.com/yuta-yoshinaga/line-bot-weather/entities"
 )
@@ -28,16 +30,25 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query
 	url += "?" + query
 	resp, err := http.Get(url)
 	if err != nil {
-		fmt.Println("HTTP GET error:", err)
+		fmt.Println("HTTP GET error:", withoutURL(err))
 		return nil
 	}
-	defer resp.Body.Close()
-	byteArray, _ := ioutil.ReadAll(resp.Body)
-	fmt.Println(string(byteArray))
+	defer func() { _ = resp.Body.Close() }()
+	byteArray, _ := io.ReadAll(resp.Body)
+	fmt.Println("OpenWeatherMap status:", resp.StatusCode)
 	jsonBytes := ([]byte)(byteArray)
 	if err := json.Unmarshal(jsonBytes, currentWeather); err != nil {
 		fmt.Println("JSON Unmarshal error:", err)
 		return nil
 	}
 	return currentWeather
+}
+
+// withoutURL は、APIキーを含むリクエストURLがログに残らないよう、エラーから原因だけを取り出す
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }

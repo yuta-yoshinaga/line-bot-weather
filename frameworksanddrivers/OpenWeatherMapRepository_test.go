@@ -2,45 +2,129 @@ package frameworksanddrivers
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 
-	"github.com/joho/godotenv"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-// TestGetCurrentWeather1 GetCurrentWeatherのテスト
 func TestOpenWeatherMapRepository_GetCurrentWeather(t *testing.T) {
-	err := godotenv.Load(fmt.Sprintf("../%s.env", os.Getenv("GO_ENV")))
-	if err != nil {
-		fmt.Println("env file not found.")
+	t.Run("success", func(t *testing.T) {
+		queryValues := make(chan map[string]string, 1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			query := r.URL.Query()
+			queryValues <- map[string]string{
+				"q":     query.Get("q"),
+				"appid": query.Get("appid"),
+				"lang":  query.Get("lang"),
+				"units": query.Get("units"),
+			}
+			_, _ = fmt.Fprint(w, `{"cod":200,"name":"Tokyo","main":{"temp":18.5},"weather":[{"description":"clear sky"}]}`)
+		}))
+		defer server.Close()
+
+		repository := NewOpenWeatherMapRepository(server.URL)
+		weather := repository.GetCurrentWeather("q=tokyo%2CJP&appid=test-key&lang=ja&units=metric")
+
+		require.NotNil(t, weather)
+		assert.Equal(t, map[string]string{
+			"q": "tokyo,JP", "appid": "test-key", "lang": "ja", "units": "metric",
+		}, <-queryValues)
+		assert.Equal(t, 200, weather.Cod)
+		assert.Equal(t, "Tokyo", weather.Name)
+		assert.Equal(t, 18.5, weather.Main.Temp)
+		require.Len(t, weather.Weather, 1)
+		assert.Equal(t, "clear sky", weather.Weather[0].Description)
+	})
+
+	t.Run("unauthorized", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = fmt.Fprint(w, `{"cod":401,"message":"Invalid API key"}`)
+		}))
+		defer server.Close()
+
+		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("")
+		require.NotNil(t, weather)
+		assert.Equal(t, 401, weather.Cod)
+	})
+
+	t.Run("empty URL", func(t *testing.T) {
+		weather := NewOpenWeatherMapRepository("").GetCurrentWeather("")
+		assert.Nil(t, weather)
+	})
+
+	t.Run("non JSON response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, "not JSON")
+		}))
+		defer server.Close()
+
+		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("")
+		assert.Nil(t, weather)
+	})
+}
+
+// captureStdout returns everything f prints to standard output.
+func captureStdout(t *testing.T, f func()) string {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stdout
+	os.Stdout = writer
+	defer func() { os.Stdout = original }()
+
+	f()
+
+	require.NoError(t, writer.Close())
+	output, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	return string(output)
+}
+
+func TestOpenWeatherMapRepository_GetCurrentWeather_DoesNotLogAPIKey(t *testing.T) {
+	closedServer := httptest.NewServer(http.NotFoundHandler())
+	closedServer.Close()
+
+	tests := []struct {
+		name      string
+		url       string
+		wantCause string
+	}{
+		{name: "connection refused", url: closedServer.URL, wantCause: "connect"},
+		{name: "missing scheme", url: "", wantCause: "unsupported protocol scheme"},
+		{name: "unparsable URL", url: "http://example.com:port", wantCause: "invalid port"},
 	}
-	openWeatherMapRepository := NewOpenWeatherMapRepository(os.Getenv("WEATHER_URL"))
-	t.Run("success NewOpenWeatherMapRepository()", func(t *testing.T) {
-		if openWeatherMapRepository == nil {
-			t.Errorf("NG")
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output := captureStdout(t, func() {
+				weather := NewOpenWeatherMapRepository(tt.url).GetCurrentWeather("q=tokyo,JP&appid=secret-key")
+				assert.Nil(t, weather)
+			})
+
+			assert.NotContains(t, output, "secret-key")
+			assert.NotContains(t, output, "appid")
+			assert.Contains(t, output, "HTTP GET error:")
+			assert.Contains(t, output, tt.wantCause)
+		})
+	}
+}
+
+func TestOpenWeatherMapRepository_DoesNotLogLocationResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"cod":200,"name":"NAME-MARKER","coord":{"lat":12.34,"lon":56.78}}`)
+	}))
+	defer server.Close()
+	output := captureStdout(t, func() {
+		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("lat=12.34&lon=56.78")
+		require.NotNil(t, weather)
 	})
-	t.Run("success GetCurrentWeather()", func(t *testing.T) {
-		query := ""
-		query += "q=tokyo,JP"
-		query += "&appid=" + os.Getenv("APPID")
-		query += "&lang=ja"
-		query += "&units=metric"
-		currentWeather := openWeatherMapRepository.GetCurrentWeather(query)
-		assert.NotEqual(t, nil, currentWeather)
-		assert.Equal(t, 200, currentWeather.Cod)
-	})
-	t.Run("failed GetCurrentWeather()", func(t *testing.T) {
-		query := ""
-		currentWeather := openWeatherMapRepository.GetCurrentWeather(query)
-		assert.NotEqual(t, nil, currentWeather)
-		assert.Equal(t, 401, currentWeather.Cod)
-	})
-	t.Run("failed GetCurrentWeather()", func(t *testing.T) {
-		openWeatherMapRepository := NewOpenWeatherMapRepository("")
-		query := ""
-		currentWeather := openWeatherMapRepository.GetCurrentWeather(query)
-		assert.Empty(t, currentWeather)
-	})
+	assert.NotContains(t, output, "NAME-MARKER")
+	assert.NotContains(t, output, "12.34")
+	assert.NotContains(t, output, "56.78")
+	assert.Contains(t, output, "OpenWeatherMap status: 200")
 }

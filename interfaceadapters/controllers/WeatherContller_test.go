@@ -1,7 +1,7 @@
 package controllers
 
 import (
-	"io/ioutil"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,8 +27,8 @@ func TestWeatherContller_GetWeather(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		res, err := http.Get(testserver.URL)
 		assert.Equal(t, nil, err)
-		resStr, err := ioutil.ReadAll(res.Body)
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
+		resStr, err := io.ReadAll(res.Body)
 		assert.Equal(t, nil, err)
 		assert.Equal(t, http.StatusOK, res.StatusCode)
 		assert.Equal(t, "東京都の本日の天気は晴れ。現在の気温は15°、最高気温は20°、最低気温は10°です。", string(resStr))
