@@ -26,5 +26,5 @@ func (weatherContller WeatherContller) GetWeather(w http.ResponseWriter, r *http
 	input := new(usecases.WeatherInput)
 	input.Appid = weatherContller.Appid
 	input.City = "tokyo,JP"
-	fmt.Fprintf(w, "%s", weatherContller.usecase.GetCurrentWeather(input))
+	_, _ = fmt.Fprintf(w, "%s", weatherContller.usecase.GetCurrentWeather(input))
 }

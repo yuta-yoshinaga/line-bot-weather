@@ -3,7 +3,6 @@ module github.com/yuta-yoshinaga/line-bot-weather
 go 1.20
 
 require (
-	github.com/joho/godotenv v1.3.1-0.20201015195122-a4d9cf1d6d98
 	github.com/line/line-bot-sdk-go v7.5.0+incompatible
 	github.com/stretchr/testify v1.6.2-0.20200818115829-54d05a4e1844
 )
