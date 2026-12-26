@@ -106,10 +106,16 @@ git add conflicted.txt
 run block 'staged conflict markers' 'git commit -m "x"'
 
 # Prefix settings and quoted non-ASCII paths must not hide staged markers.
+# Each case stages only its own file: a leftover conflict would hide a miss.
+git read-tree --empty
 git config diff.noprefix true
+git add conflicted.txt
+run block 'conflict marker with diff.noprefix enabled' 'git commit -m x'
+git config --unset diff.noprefix
+git read-tree --empty
 printf '<<<<<<< HEAD\n' > '天気.txt'
 git add '天気.txt'
-run block 'conflict marker with diff.noprefix enabled and non-ASCII path' 'git commit -m x'
+run block 'conflict marker in a non-ASCII path' 'git commit -m x'
 
 # goimports gate compares the staged blob. An unstaged working-tree edit cannot
 # change the commit's formatting decision.

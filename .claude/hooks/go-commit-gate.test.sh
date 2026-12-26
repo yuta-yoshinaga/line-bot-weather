@@ -13,6 +13,7 @@ git -C "$REPO" config user.name test
 cat >"$BIN/golangci-lint" <<'SH'
 #!/usr/bin/env bash
 printf 'lint called\n' >>"$CALL_LOG"
+case " $* " in *' --allow-serial-runners '*) ;; *) echo 'parallel golangci-lint is running'; exit 3 ;; esac
 printf '%s\n' "${LINT_OUTPUT:-lint ok}"
 exit "${LINT_RC:-0}"
 SH

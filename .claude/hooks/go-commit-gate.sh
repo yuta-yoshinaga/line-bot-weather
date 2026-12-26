@@ -35,7 +35,8 @@ fi
 lint_out=$(mktemp)
 test_out=$(mktemp)
 trap 'rm -rf "$tmp_dir"; rm -f "$lint_out" "$test_out"' EXIT
-(cd "$tmp_dir" && golangci-lint run ./...) >"$lint_out" 2>&1 &
+# Wait for another golangci-lint instead of failing on its lock.
+(cd "$tmp_dir" && golangci-lint run --allow-serial-runners ./...) >"$lint_out" 2>&1 &
 lint_pid=$!
 (cd "$tmp_dir" && go test ./...) >"$test_out" 2>&1 &
 test_pid=$!

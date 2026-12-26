@@ -6,6 +6,7 @@ Intercepts run_command tool calls to prevent destructive or unauthorized git ope
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -181,8 +182,13 @@ def parse_and_check(command_line, depth=0):
         lexer.whitespace = " \t\r"
         lexer.whitespace_split = True
         tokens = list(lexer)
-    except Exception:
-        tokens = command_line.strip().split()
+    except ValueError:
+        # Unbalanced quotes, often just an apostrophe in a comment. Fall back to a
+        # crude split that still sees every line, so nothing hides behind it.
+        tokens = []
+        for part in re.split(r"[;&|()\n]+", command_line):
+            tokens.extend(part.split())
+            tokens.append(";")
 
     current_cmd_tokens = []
     for tok in tokens:
