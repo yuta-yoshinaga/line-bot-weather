@@ -2,8 +2,10 @@ package frameworksanddrivers
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,4 +67,49 @@ func TestOpenWeatherMapRepository_GetCurrentWeather(t *testing.T) {
 		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("")
 		assert.Nil(t, weather)
 	})
+}
+
+// captureStdout returns everything f prints to standard output.
+func captureStdout(t *testing.T, f func()) string {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stdout
+	os.Stdout = writer
+	defer func() { os.Stdout = original }()
+
+	f()
+
+	require.NoError(t, writer.Close())
+	output, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	return string(output)
+}
+
+func TestOpenWeatherMapRepository_GetCurrentWeather_DoesNotLogAPIKey(t *testing.T) {
+	closedServer := httptest.NewServer(http.NotFoundHandler())
+	closedServer.Close()
+
+	tests := []struct {
+		name      string
+		url       string
+		wantCause string
+	}{
+		{name: "connection refused", url: closedServer.URL, wantCause: "connect"},
+		{name: "missing scheme", url: "", wantCause: "unsupported protocol scheme"},
+		{name: "unparsable URL", url: "http://example.com:port", wantCause: "invalid port"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output := captureStdout(t, func() {
+				weather := NewOpenWeatherMapRepository(tt.url).GetCurrentWeather("q=tokyo,JP&appid=secret-key")
+				assert.Nil(t, weather)
+			})
+
+			assert.NotContains(t, output, "secret-key")
+			assert.NotContains(t, output, "appid")
+			assert.Contains(t, output, "HTTP GET error:")
+			assert.Contains(t, output, tt.wantCause)
+		})
+	}
 }
