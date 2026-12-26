@@ -12,7 +12,7 @@ import (
 	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
 )
 
-func TestWeatherContller_GetWeather(t *testing.T) {
+func TestWeatherController_GetWeather(t *testing.T) {
 	appid := "appid"
 	city := "tokyo,JP"
 	input := new(usecase.WeatherInput)
@@ -22,7 +22,7 @@ func TestWeatherContller_GetWeather(t *testing.T) {
 	interactorMock := mockusecase.NewWeatherInteractorMock()
 	interactorMock.On("GetCurrentWeather", input).Return("東京都の本日の天気は晴れ。現在の気温は15°、最高気温は20°、最低気温は10°です。")
 
-	c := NewWeatherContller(interactorMock, appid)
+	c := NewWeatherController(interactorMock, appid)
 	testserver := httptest.NewServer(http.HandlerFunc(c.GetWeather))
 	defer testserver.Close()
 	t.Run("success", func(t *testing.T) {

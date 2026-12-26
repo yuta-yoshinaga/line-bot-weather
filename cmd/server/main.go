@@ -10,8 +10,8 @@ import (
 
 func main() {
 	factoryMethod := web.NewFactoryMethod()
-	http.HandleFunc("/", factoryMethod.GetWeatherContller(os.Getenv("APPID"), os.Getenv("WEATHER_URL")).GetWeather)
-	http.HandleFunc("/callback", factoryMethod.GetWeatherLineContller(os.Getenv("APPID"), os.Getenv("WEATHER_URL"), os.Getenv("CHANNEL_SECRET"), os.Getenv("CHANNEL_TOKEN")).GetWeatherLine)
+	http.HandleFunc("/", factoryMethod.GetWeatherController(os.Getenv("APPID"), os.Getenv("WEATHER_URL")).GetWeather)
+	http.HandleFunc("/callback", factoryMethod.GetWeatherLineController(os.Getenv("APPID"), os.Getenv("WEATHER_URL"), os.Getenv("CHANNEL_SECRET"), os.Getenv("CHANNEL_TOKEN")).GetWeatherLine)
 	port := os.Getenv("PORT")
 	err := http.ListenAndServe(":"+port, nil)
 	if err != nil {

@@ -30,6 +30,5 @@ See [`CLAUDE.md`](../../CLAUDE.md) for commands, architecture, coverage targets,
 ## Code Conventions
 
 - Keep dependencies inward (`cmd/server` -> `internal/infrastructure` -> `internal/adapter` -> `internal/usecase` -> `internal/domain`).
-- Keep the existing `Contller` spelling in identifiers and filenames; do not rename it as a side effect.
 - Add GoDoc comments on new or modified exported symbols.
 - Remove confirmed dead code encountered during edits; check manually for interface or mock usage first.

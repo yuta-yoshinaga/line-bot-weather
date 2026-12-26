@@ -17,16 +17,16 @@ func NewFactoryMethod() *FactoryMethod {
 	return factoryMethod
 }
 
-// GetWeatherContller 天気情報取得メソッド
-func (factoryMethod FactoryMethod) GetWeatherContller(appid string, url string) controller.WeatherContllerIF {
-	return controller.NewWeatherContller(usecase.NewWeatherInteractor(openweathermap.NewOpenWeatherMapRepository(url),
+// GetWeatherController 天気情報取得メソッド
+func (factoryMethod FactoryMethod) GetWeatherController(appid string, url string) controller.WeatherControllerIF {
+	return controller.NewWeatherController(usecase.NewWeatherInteractor(openweathermap.NewOpenWeatherMapRepository(url),
 		presenter.NewWeatherPresenter()),
 		appid)
 }
 
-// GetWeatherLineContller 天気情報取得メソッド
-func (factoryMethod FactoryMethod) GetWeatherLineContller(appid string, url string, channelSecret string, channelToken string) controller.WeatherLineContllerIF {
-	return controller.NewWeatherLineContller(usecase.NewWeatherInteractor(openweathermap.NewOpenWeatherMapRepository(url),
+// GetWeatherLineController 天気情報取得メソッド
+func (factoryMethod FactoryMethod) GetWeatherLineController(appid string, url string, channelSecret string, channelToken string) controller.WeatherLineControllerIF {
+	return controller.NewWeatherLineController(usecase.NewWeatherInteractor(openweathermap.NewOpenWeatherMapRepository(url),
 		presenter.NewWeatherPresenter()),
 		appid,
 		channelSecret,
