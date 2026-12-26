@@ -48,6 +48,31 @@ run() {
 echo 'commit-sanity:'
 
 run pass 'non-commit command is ignored' 'git status'
+printf 'tracked fixture\n' > README.md
+git add README.md
+run pass 'message containing -a is allowed' 'git commit -m "add all files"'
+run pass 'message containing -a flag is allowed' 'git commit -m "fix -a flag"'
+run pass 'attached message with a is allowed' 'git commit -mmessage'
+run pass 'short attached message with a is allowed' 'git commit -m"message a"'
+run pass 'tracked path used as option value is allowed' 'git commit --author README.md -m x'
+run pass 'amend remains allowed' 'git commit --amend --no-edit'
+run pass 'chained push after commit is allowed' 'git commit -m x && git push'
+run pass 'heredoc commit message is allowed' 'git commit -m "$(cat <<'"'"'EOF'"'"'
+body
+EOF
+)"'
+git read-tree --empty
+run block 'commit -a is denied' 'git commit -a -m x'
+run block 'commit -am is denied' 'git commit -am x'
+run block 'commit -qam is denied' 'git commit -qam x'
+run block 'commit --all is denied' 'git commit --all -m x'
+run block 'commit --include is denied' 'git commit -i -m x'
+run block 'commit --include long option is denied' 'git commit --include -m x'
+run block 'commit --only is denied' 'git commit --only -m x'
+run block 'commit --patch is denied' 'git commit -p -m x'
+run block 'commit --patch long option is denied' 'git commit --patch -m x'
+run block 'commit message then path is denied' 'git commit -m x README.md'
+run block 'commit separator then path is denied' 'git commit -m x -- README.md'
 
 # --- empty index ---------------------------------------------------------
 run block 'commit with nothing staged' 'git commit -m "x"'
@@ -65,6 +90,12 @@ EOF
 git add clean.txt underline.md
 run pass 'clean staged content, incl. a Markdown === underline' 'git commit -m "x"'
 
+# --- option parsing edge cases --------------------------------------------
+run block '-am with a multi-line message' $'git commit -am "title\n\nbody"'
+run pass  'multi-line message'            $'git commit -m "title\n\nbody -a line"'
+run pass  'message equal to a tracked path' 'git commit -qm clean.txt'
+run pass  'next line is another command'  $'git commit -m x\nls -a clean.txt'
+
 # --- conflict markers -----------------------------------------------------
 # Written with printf rather than a heredoc on purpose. A heredoc puts the marker at column 0
 # of THIS file, and this file gets committed like any other -- the guard would then block every
@@ -73,6 +104,12 @@ run pass 'clean staged content, incl. a Markdown === underline' 'git commit -m "
 printf '<<<<<<< HEAD\nconst a = 1;\n=======\nconst a = 2;\n>>>>>>> feature\n' > conflicted.txt
 git add conflicted.txt
 run block 'staged conflict markers' 'git commit -m "x"'
+
+# Prefix settings and quoted non-ASCII paths must not hide staged markers.
+git config diff.noprefix true
+printf '<<<<<<< HEAD\n' > '天気.txt'
+git add '天気.txt'
+run block 'conflict marker with diff.noprefix enabled and non-ASCII path' 'git commit -m x'
 
 # goimports gate compares the staged blob. An unstaged working-tree edit cannot
 # change the commit's formatting decision.

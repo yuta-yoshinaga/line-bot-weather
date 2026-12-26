@@ -60,6 +60,42 @@ for i, (ev, cmd) in enumerate(inline):
 
 if not fail:
     print(f"  ok    {len(inline)} inline hooks x {len(payloads)} payloads: valid JSON, exit 0")
+
+# Run the actual inline PostToolUse formatter against temporary files.
+post = [(ev, cmd) for ev, cmd in inline if ev == "PostToolUse"]
+if not post:
+    print("FAIL  no inline PostToolUse hook found")
+    fail = 1
+else:
+    import tempfile, pathlib, shutil
+    goimports = shutil.which("goimports")
+    if not goimports:
+        print("FAIL  goimports is unavailable")
+        fail = 1
+    else:
+        with tempfile.TemporaryDirectory() as td:
+            gofile = pathlib.Path(td) / "format.go"
+            txtfile = pathlib.Path(td) / "keep.txt"
+            gofile.write_text('package sample\nimport "fmt"\nfunc f(){fmt.Println("x")}\n', encoding="utf-8")
+            txtfile.write_text("keep   spacing\n", encoding="utf-8")
+            before_txt = txtfile.read_bytes()
+            for ev, cmd in post:
+                for path in (gofile, txtfile):
+                    blob = json.dumps({"tool_input": {"file_path": str(path)},
+                                       "tool_response": {"filePath": str(path)}})
+                    r = subprocess.run(["bash", "-c", cmd], input=blob,
+                                       capture_output=True, text=True, timeout=30)
+                    if r.returncode != 0:
+                        print(f"FAIL  PostToolUse hook exited {r.returncode} for {path.suffix}")
+                        fail = 1
+            if "func f() { fmt.Println(\"x\") }" not in gofile.read_text(encoding="utf-8"):
+                print("FAIL  PostToolUse hook did not format Go file")
+                fail = 1
+            if txtfile.read_bytes() != before_txt:
+                print("FAIL  PostToolUse hook changed .txt file")
+                fail = 1
+            if not fail:
+                print("  ok    PostToolUse formats .go and leaves .txt unchanged")
 sys.exit(fail)
 PY
 # **The heredoc's exit code is not the script's unless we say so.** Without this

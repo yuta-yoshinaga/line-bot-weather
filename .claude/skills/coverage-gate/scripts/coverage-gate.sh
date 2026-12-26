@@ -17,6 +17,13 @@ if [ -z "$changed" ]; then
 fi
 
 pkgs=$(printf '%s\n' "$changed" | grep -E '^(usecases|interfaceadapters)/.*\.go$' | grep -v '_test\.go$' | xargs -r -n1 dirname | sort -u || true)
+live_pkgs=''
+for p in $pkgs; do
+  if find "$p" -maxdepth 1 -type f -name '*.go' ! -name '*_test.go' -print -quit | grep -q .; then
+    live_pkgs="${live_pkgs}${p}"$'\n'
+  fi
+done
+pkgs=${live_pkgs%$'\n'}
 echo '== Go statement coverage =='
 if [ -z "$pkgs" ]; then
   echo '  (no in-scope Go packages changed)'

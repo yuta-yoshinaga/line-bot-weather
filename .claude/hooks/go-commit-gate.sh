@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash): run Go lint and tests for commits that stage Go source.
 set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
 
 payload=$(cat)
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // ""')
@@ -22,12 +23,21 @@ if [ -n "$missing" ]; then
   exit 0
 fi
 
+tmp_dir=$(mktemp -d) || {
+  jq -nc '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Blocked: could not create a temporary staged workspace."}}'
+  exit 0
+}
+trap 'rm -rf "$tmp_dir"' EXIT
+if ! git checkout-index -a --prefix="$tmp_dir/"; then
+  jq -nc '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Blocked: could not write the staged index to a temporary workspace."}}'
+  exit 0
+fi
 lint_out=$(mktemp)
 test_out=$(mktemp)
-trap 'rm -f "$lint_out" "$test_out"' EXIT
-golangci-lint run ./... >"$lint_out" 2>&1 &
+trap 'rm -rf "$tmp_dir"; rm -f "$lint_out" "$test_out"' EXIT
+(cd "$tmp_dir" && golangci-lint run ./...) >"$lint_out" 2>&1 &
 lint_pid=$!
-go test ./... >"$test_out" 2>&1 &
+(cd "$tmp_dir" && go test ./...) >"$test_out" 2>&1 &
 test_pid=$!
 wait "$lint_pid"; lint_rc=$?
 wait "$test_pid"; test_rc=$?

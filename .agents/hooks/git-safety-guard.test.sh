@@ -5,6 +5,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GUARD="${SCRIPT_DIR}/git-safety-guard.sh"
 
 failures=0
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+git -C "$TMP" init -q
+printf 'tracked\n' > "$TMP/README.md"
+git -C "$TMP" -c user.email=t@example.com -c user.name=test add README.md
+git -C "$TMP" -c user.email=t@example.com -c user.name=test commit -qm init
+git -C "$TMP" branch develop
+cd "$TMP" || exit 1
 
 run_case() {
   local expected="$1"
@@ -50,6 +58,13 @@ run_case "deny" 'git push origin develop' "deny git push"
 run_case "deny" 'git checkout -- README.md' "deny git checkout -- file"
 run_case "deny" 'git checkout .' "deny git checkout ."
 run_case "deny" 'git checkout HEAD README.md' "deny git checkout HEAD file"
+run_case "deny" $'go build ./...\ngit commit -m x' "deny newline git commit"
+run_case "deny" $'cd x\ngit push' "deny newline git push"
+run_case "deny" '(git push)' "deny parenthesized git push"
+run_case "deny" "bash -c 'git push'" "deny bash -c git push"
+run_case "deny" "bash -lc 'git push'" "deny bash -lc git push"
+run_case "deny" 'git checkout README.md' "deny checkout existing path"
+run_case "deny" 'git checkout develop README.md' "deny checkout ref and path"
 
 # Denied chained / wrapped / optioned commands
 run_case "deny" 'cd x && git push' "deny chained cd && git push"
@@ -60,9 +75,20 @@ run_case "deny" 'git -C subdir push origin develop' "deny git -C push"
 run_case "deny" 'sudo git commit -m "msg"' "deny sudo git commit"
 
 # Allowed commands
+run_case "deny" $'echo hi # note\ngit push' "deny after a trailing comment"
+run_case "deny" $'# don\'t panic\ngit push' "deny after a comment line"
+run_case "deny" $'cd x\n\ngit push' "deny after a blank line"
+run_case "deny" $'(true)\ngit push' "deny after a closing parenthesis and newline"
+run_case "deny" 'if true; then git push; fi' "deny inside a shell conditional"
+run_case "deny" '! git push' "deny negated command"
+run_case "allow" $'# git push\ngit status' "allow commented-out git push"
 run_case "allow" 'git status' "allow git status"
 run_case "allow" 'git diff' "allow git diff"
 run_case "allow" 'git checkout -b feature/example' "allow git checkout -b"
+run_case "allow" 'git checkout develop' "allow checkout branch"
+run_case "allow" 'git checkout -b x' "allow checkout new branch"
+run_case "allow" 'git checkout -b x origin/develop' "allow checkout branch from ref"
+run_case "allow" $'echo "literal\ngit push"' "allow quoted multiline git push"
 run_case "allow" 'go test ./...' "allow non-git go test"
 run_case "allow" 'ls -la' "allow non-git ls"
 run_case "allow" 'echo "git push"' "allow echo containing git push"

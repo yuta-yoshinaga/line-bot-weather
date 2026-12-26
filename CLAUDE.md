@@ -73,8 +73,8 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 
 | Hook | Behavior |
 |------|----------|
-| `commit-sanity` | Rejects empty commits, merge conflict markers, and staged Go files not formatted with `goimports` |
-| `go-commit-gate` | Runs `golangci-lint` and `go test` when Go files are staged |
+| `commit-sanity` | Rejects empty commits, `git commit -a`/`--all` and path-limited commits, merge conflict markers, and staged Go files not formatted with `goimports` |
+| `go-commit-gate` | Runs `golangci-lint` and `go test` against a temporary checkout of staged content when Go files are staged |
 | `git-restore-guard` | Rejects `checkout` / `restore` commands that discard uncommitted changes |
 | `proc-kill-guard` | Rejects self-killing process-pattern commands such as `pkill -f` |
 | `unquoted-heredoc-backtick-guard` | Rejects backticks inside unquoted heredoc bodies |

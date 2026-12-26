@@ -1,123 +1,106 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash) gate: refuse a `git checkout -- <path>` / `git restore <path>`
-# that would silently discard uncommitted work.
-#
-# The sibling rule in settings.json already blocks `git checkout <ref> -- .`,
-# because that form once wiped eleven files. It does not catch the single-path
-# form, and that form has destroyed work twice in one session:
-#
-#   1. Six mermaid label fixes in docs/manual/cui/skat.md, reverted by a
-#      `git checkout --` that was only meant to undo a deliberately broken
-#      test fixture in the same file.
-#   2. A `LetItRide() -> LetItRideAction()` doc fix, reverted the same way
-#      while running negative controls against the file it lived in.
-#
-# Both times the command did exactly what it was asked to and the loss was
-# silent -- `git checkout --` prints nothing on success, so the next green test
-# run looks like confirmation rather than like the fix having vanished.
-#
-# This is NOT a blanket block: discarding changes is a legitimate thing to want.
-# It fires only when a named path actually has uncommitted modifications, which
-# is precisely the case where the command is unrecoverable. `git stash push`
-# does the same job and keeps the work reachable.
-#
-# `git restore --staged <path>` only rewrites the index, so it is left alone.
-#
-# Reads the hook payload on stdin, writes a hook decision object on stdout.
-#
-# Decision shape: this guard denies ONE tool call, so it emits
-# hookSpecificOutput.permissionDecision = "deny". It must never emit
-# {"continue": false}, which is the kill switch: that ends the whole turn, and
-# its stopReason is documented as "Not shown to Claude" -- so the agent is
-# stopped without ever learning why, and the Stop hook does not run either.
+# Block restore and checkout commands that would overwrite tracked worktree changes.
 set -uo pipefail
-
 payload=$(cat)
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // ""')
-
-# Split a command fragment into arguments the way a shell would quote them, without
-# evaluating anything. Plain word splitting loses `"docs/my file.md"` to two bogus
-# tokens, neither of which matches a real path, so `git status` comes back clean for
-# both and the guard waves the command through -- failing OPEN, which is the one
-# way a guard must never fail. xargs honours quotes and backslashes and performs no
-# substitution, so nothing in the command string can execute here.
-split_args() {
-  printf '%s' "$1" | xargs -n1 2>/dev/null
-}
-
-# Collect the paths a restoring command would overwrite. Empty = not our business.
-paths=()
-parse_failed=0
-case "$cmd" in
-  # `git checkout ... -- <paths>` (with or without a ref before the --)
-  *git\ checkout\ *--\ *)
-    after_sep=${cmd#*--\ }
-    mapfile -t paths < <(split_args "$after_sep")
-    [ -n "$after_sep" ] && [ ${#paths[@]} -eq 0 ] && parse_failed=1
-    ;;
-  # `git restore <paths>`, unless it only touches the index.
-  *git\ restore\ *)
-    case "$cmd" in
-      *--staged*)
-        # --staged alone is index-only and safe; --staged --worktree is not.
-        case "$cmd" in *--worktree*) ;; *) echo '{}'; exit 0 ;; esac
-        ;;
-    esac
-    rest=${cmd#*git restore }
-    mapfile -t tokens < <(split_args "$rest")
-    [ -n "$rest" ] && [ ${#tokens[@]} -eq 0 ] && parse_failed=1
-    for tok in "${tokens[@]}"; do
-      case "$tok" in -*) continue ;; esac
-      paths+=("$tok")
-    done
-    ;;
-  *)
-    echo '{}'; exit 0
-    ;;
-esac
-
-# Unbalanced quotes and the like leave xargs with nothing. Refuse rather than guess:
-# this is a data-loss guard, so an unparseable restore is exactly the case where
-# waving it through is worst.
-if [ "$parse_failed" -eq 1 ]; then
-  jq -nc '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: ("Blocked: could not parse the paths out of this restore command (unbalanced quotes?), " +
-                 "so it cannot be checked for uncommitted work. Refusing to guess -- rerun with simple " +
-                 "quoting, or use `git stash push -- <paths>` which is recoverable either way.")
-    }
-  }'
-  exit 0
-fi
-
-[ ${#paths[@]} -eq 0 ] && { echo '{}'; exit 0; }
-
-# A path is at risk when git reports a worktree modification for it. The second
-# column of --porcelain is the worktree status; ' ' there means the change is
-# staged only, which `git checkout --` would still overwrite, so treat any
-# non-clean entry as at risk.
-at_risk=""
-for p in "${paths[@]}"; do
-  status=$(git status --porcelain -- "$p" 2>/dev/null)
-  [ -n "$status" ] && at_risk+="${status}"$'\n'
-done
-
-if [ -z "$at_risk" ]; then
+if ! command -v python3 >/dev/null 2>&1; then
+  echo 'git-restore-guard: cannot inspect command because python3 is unavailable' >&2
   echo '{}'
   exit 0
 fi
-
-jq -nc --arg files "$(printf '%s' "$at_risk" | sed '/^$/d')" '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: ("Blocked: this would discard uncommitted changes with no way back. " +
-               "It prints nothing on success, so the loss is silent and the next green " +
-               "test run reads like confirmation.\n\nAt risk:\n" + $files +
-               "\n\nUse `git stash push -- <paths>` instead (recoverable via `git stash pop`), " +
-               "or commit first. If you are restoring a file you deliberately broke for a " +
-               "test, stash before breaking it rather than restoring after.")
-  }
-}'
+python3 - "$cmd" <<'PY'
+import json, os, re, shlex, subprocess, sys
+source = sys.argv[1]
+# Remove heredoc bodies so code or documentation inside them is not interpreted.
+def strip_heredocs(text):
+    lines, out, i = text.splitlines(keepends=True), [], 0
+    marker = re.compile(r"<<(-?)\s*(?:'([^']+)'|\"([^\"]+)\"|([^\s;|&]+))")
+    while i < len(lines):
+        line = lines[i]; i += 1; out.append(line)
+        specs = [(bool(m.group(1)), next(x for x in m.groups()[1:] if x is not None)) for m in marker.finditer(line)]
+        for tabs, delimiter in specs:
+            while i < len(lines):
+                body = lines[i]; i += 1
+                if (body.lstrip('\t') if tabs else body).rstrip('\r\n') == delimiter: break
+    return ''.join(out)
+def deny(reason):
+    print(json.dumps({'hookSpecificOutput': {'hookEventName':'PreToolUse','permissionDecision':'deny','permissionDecisionReason':reason}}))
+def words(text):
+    # shlex's own comment handling also eats the newline, which would hide the
+    # command on the next line. Drop comment-only lines and disable it instead.
+    text = ''.join(l for l in text.splitlines(keepends=True) if not l.lstrip().startswith('#'))
+    lex = shlex.shlex(text, posix=True, punctuation_chars=';&|()\n')
+    lex.commenters = ''
+    lex.whitespace = ' \t\r'; lex.whitespace_split = True
+    return list(lex)
+try:
+    tokens = words(strip_heredocs(source))
+except ValueError:
+    if re.search(r'\bgit\s+(?:restore|checkout)\b', source):
+        deny('Blocked: could not parse a restore or checkout command safely.')
+    else: print('{}')
+    sys.exit(0)
+prefixes = {'sudo','env','command','exec','nohup','time','!','{','if','then','else','elif','while','until','do'}
+segments, seg = [], []
+for t in tokens:
+    if t and all(c in ';|&()\n' for c in t):
+        if seg: segments.append(seg); seg=[]
+    else: seg.append(t)
+if seg: segments.append(seg)
+cwd = os.getcwd()
+def status(path, base, git_c=None):
+    repo_cwd = os.path.abspath(os.path.join(base,git_c)) if git_c else base
+    try:
+        r = subprocess.run(['git','-C',repo_cwd,'status','--porcelain','--untracked-files=no','--',path],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
+        return r.returncode == 0 and bool(r.stdout.strip())
+    except OSError: return False
+for segment in segments:
+    i=0
+    while i < len(segment) and (('=' in segment[i] and not segment[i].startswith('-')) or segment[i] in prefixes): i+=1
+    if i >= len(segment): continue
+    if os.path.basename(segment[i]) == 'cd':
+        if i+1 < len(segment): cwd=os.path.abspath(os.path.join(cwd,segment[i+1]))
+        continue
+    if os.path.basename(segment[i]) != 'git': continue
+    args=segment[i+1:]; git_c=None
+    while args and args[0].startswith('-'):
+        if args[0]=='-C' and len(args)>1: git_c=os.path.join(git_c or '',args[1])
+        args=args[2:] if args[0] in {'-C','-c','--git-dir','--work-tree','--namespace'} else args[1:]
+    if not args: continue
+    operation=args[0]; a=args[1:]
+    if operation not in {'restore','checkout'}: continue
+    paths=[]
+    if operation=='restore':
+        staged=False; worktree=False; sourceopt=False; j=0
+        while j<len(a):
+            x=a[j]
+            if sourceopt: sourceopt=False; j+=1; continue
+            if x in {'--source','-s'}: sourceopt=True; j+=1; continue
+            if x=='--staged' or (x.startswith('-') and not x.startswith('--') and 'S' in x): staged=True
+            if x=='--worktree' or (x.startswith('-') and not x.startswith('--') and 'W' in x): worktree=True
+            elif x=='--': paths.extend(a[j+1:]); break
+            elif not x.startswith('-'): paths.append(x)
+            j+=1
+        if staged and not worktree: continue
+    else:
+        if '--' in a:
+            paths=a[a.index('--')+1:]
+        else:
+            positional=[]; j=0; skip=False
+            while j<len(a):
+                x=a[j]
+                if skip: skip=False; j+=1; continue
+                if x in {'-b','-B','--orphan'}: skip=True; j+=1; continue
+                if x.startswith('-'): j+=1; continue
+                positional.append(x); j+=1
+            if positional:
+                first=positional[0]
+                resolves=subprocess.run(['git','-C',os.path.abspath(os.path.join(cwd,git_c)) if git_c else cwd,'rev-parse','--verify',f'{first}^{{commit}}'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+                paths=positional[1:] if resolves else positional
+            # A forced switch discards every tracked change, not just named paths.
+            if any(x=='--force' or (x.startswith('-') and not x.startswith('--') and 'f' in x) for x in a): paths=paths+[':/']
+    if any(status(p,cwd,git_c) for p in paths):
+        deny('Blocked: this restore or checkout would overwrite tracked uncommitted changes.')
+        sys.exit(0)
+print('{}')
+PY

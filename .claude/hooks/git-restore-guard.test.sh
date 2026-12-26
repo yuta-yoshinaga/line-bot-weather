@@ -21,6 +21,7 @@ printf 'dirty\n' > dirty.txt
 printf 'spaced\n' > 'has space.txt'
 printf 'staged\n' > staged.txt
 mkdir -p docs
+mkdir -p usecases
 printf 'nested\n' > docs/nested.txt
 git add -A >/dev/null
 git commit -qm init
@@ -65,8 +66,19 @@ run block 'checkout -- <dirty file>'        'git checkout -- dirty.txt'
 run block 'checkout -- <dirty nested file>' 'git checkout -- docs/nested.txt'
 run block 'checkout <ref> -- <dirty file>'  'git checkout HEAD -- dirty.txt'
 run block 'restore <dirty file>'            'git restore dirty.txt'
+run block 'restore followed by unrelated command' 'git restore dirty.txt; go test ./...'
+run block 'checkout then status'             'git checkout -- dirty.txt; git status'
+run block 'checkout dirty path without separator' 'git checkout dirty.txt'
+run block 'checkout dot without separator'   'git checkout .'
+run block 'checkout HEAD then dirty path'    'git checkout HEAD dirty.txt'
+run block 'restore with git -C'              "git -C '$TMP' restore dirty.txt"
+run block 'restore in parentheses'           '(git restore dirty.txt)'
+run block 'restore after cd'                 'cd usecases && git restore ../dirty.txt'
+run block 'staged then worktree restore'     'git restore --staged dirty.txt && git restore dirty.txt'
+run block 'restore on second line'           $'go test ./...\ngit restore dirty.txt'
 run block 'checkout -- . with dirt present' 'git checkout -- .'
 run block 'restore --staged --worktree'     'git restore --staged --worktree dirty.txt'
+run block 'restore combined short flags'     'git restore -SW dirty.txt'
 run block 'a dirty path among clean ones'   'git checkout -- clean.txt dirty.txt'
 
 # A staged-only change is still overwritten by `git checkout --`, so it counts.
@@ -83,10 +95,25 @@ run block 'quoted dirty path alongside a clean one' 'git checkout -- clean.txt "
 # Unparseable input must fail closed, not silently allow.
 run block 'unbalanced quote'                       'git checkout -- "has space.txt'
 
+# --- shapes that hide the command from a naive tokenizer ------------------
+run block 'after a trailing comment'    $'echo hi # note\ngit restore dirty.txt'
+run block 'after a comment line'        $'# don\'t panic\ngit restore dirty.txt'
+run block 'after a blank line'          $'echo hi\n\ngit restore dirty.txt'
+run block 'inside a shell conditional'  'if true; then git restore dirty.txt; fi'
+run block 'behind a git global option'  'git --no-pager restore dirty.txt'
+run block 'relative -C after cd'        'cd docs && git -C .. restore dirty.txt'
+run block 'forced switch over dirt'     'git checkout -f HEAD'
+run pass  'commented-out restore'       $'# git restore dirty.txt\necho hi'
+
 # --- the same commands where nothing would be lost -----------------------
 run pass 'checkout -- <clean file>'         'git checkout -- clean.txt'
 run pass 'restore <clean file>'             'git restore clean.txt'
 run pass 'restore --staged only (index)'    'git restore --staged dirty.txt'
+run pass 'restore short index flag only'    'git restore -S dirty.txt'
+run pass 'restore only untracked directory' 'git restore absent-dir'
+run pass 'commit message mentions restore'  'git commit -m "docs: explain git restore ."'
+run pass 'heredoc body mentions restore'    $'cat <<\'EOF\'\ngit restore dirty.txt\nEOF'
+run pass 'checkout clean file without separator' 'git checkout clean.txt'
 run pass 'checkout -- <untracked path>'     'git checkout -- nosuchfile.txt'
 
 if [ "$fail" -ne 0 ]; then
