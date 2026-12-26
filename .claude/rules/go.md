@@ -17,19 +17,19 @@ See [`CLAUDE.md`](../../CLAUDE.md) for commands, architecture, coverage targets,
 - Ship tests in the same change as implementation code.
 - Do not access the network or environment variables; use `net/http/httptest` for HTTP calls.
 - Assert non-nil pointers with `require.NotNil` (never `assert.NotEqual(t, nil, ptr)`).
-- Keep mocks in `*Mock.go` using `testify/mock` (see `usecases/OpenWeatherMapRepositoryMock.go`).
+- Keep mocks in `*_mock.go` using `testify/mock` (see `internal/usecase/OpenWeatherMapRepository_mock.go`).
 
 | Layer | Test path |
 |-------|-----------|
-| Entities | `entities/*_test.go` |
-| Use cases | `usecases/*_test.go` |
-| Controllers | `interfaceadapters/controllers/*_test.go` |
-| Presenters | `interfaceadapters/presenters/*_test.go` |
-| External / DI | `frameworksanddrivers/*_test.go` |
+| Entities | `internal/domain/*_test.go` |
+| Use cases | `internal/usecase/*_test.go` |
+| Controllers | `internal/adapter/controller/*_test.go` |
+| Presenters | `internal/adapter/presenter/*_test.go` |
+| External / DI | `internal/infrastructure/**/*_test.go` |
 
 ## Code Conventions
 
-- Keep dependencies inward (`main.go` -> `frameworksanddrivers` -> `interfaceadapters` -> `usecases` -> `entities`).
+- Keep dependencies inward (`cmd/server` -> `internal/infrastructure` -> `internal/adapter` -> `internal/usecase` -> `internal/domain`).
 - Keep the existing `Contller` spelling in identifiers and filenames; do not rename it as a side effect.
 - Add GoDoc comments on new or modified exported symbols.
 - Remove confirmed dead code encountered during edits; check manually for interface or mock usage first.

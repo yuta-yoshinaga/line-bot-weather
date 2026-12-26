@@ -1,0 +1,8 @@
+package presenter
+
+import "github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
+
+// WeatherOutput 天気情報取得アウトプットデータ
+type WeatherOutput struct {
+	Weather *domain.CurrentWeather
+}
