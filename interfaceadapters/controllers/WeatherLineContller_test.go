@@ -145,6 +145,47 @@ func TestWeatherLineContller_GetWeatherLine(t *testing.T) {
 		assert.Equal(t, "first-token", r[0].replyToken)
 		assert.Equal(t, "second-token", r[1].replyToken)
 	})
+	t.Run("mixed text and location inputs are independent", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			first, second string
+			want          []usecases.WeatherInput
+		}{
+			{"text then location", textEvent("text-token", "u", "大阪"), locationEvent("location-token", "u", "title", "address", 34.7, 135.5), []usecases.WeatherInput{{City: "osaka,JP", Appid: "appid-value"}, {Lat: "34.7", Lon: "135.5", Appid: "appid-value"}}},
+			{"location then text", locationEvent("location-token", "u", "title", "address", 34.7, 135.5), textEvent("text-token", "u", "大阪"), []usecases.WeatherInput{{Lat: "34.7", Lon: "135.5", Appid: "appid-value"}, {City: "osaka,JP", Appid: "appid-value"}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				reset()
+				m := NewWeatherInteractorMock()
+				var got []usecases.WeatherInput
+				m.On("GetCurrentWeather", mock.AnythingOfType("*usecases.WeatherInput")).Run(func(args mock.Arguments) {
+					got = append(got, *args.Get(0).(*usecases.WeatherInput))
+				}).Return("reply").Twice()
+				body := eventBody(tc.first + "," + tc.second)
+				assert.Equal(t, 200, invoke(newController(m), body, true).Code)
+				assert.Equal(t, tc.want, got)
+				m.AssertExpectations(t)
+			})
+		}
+	})
+	t.Run("invalid reply tokens do not stop later valid events", func(t *testing.T) {
+		invalidToken := strings.Repeat("0", 32)
+		for _, invalidEvent := range []string{textEvent(invalidToken, "u", "ignored"), locationEvent(invalidToken, "u", "title", "address", 1, 2)} {
+			reset()
+			m := NewWeatherInteractorMock()
+			var got []usecases.WeatherInput
+			m.On("GetCurrentWeather", mock.AnythingOfType("*usecases.WeatherInput")).Run(func(args mock.Arguments) {
+				got = append(got, *args.Get(0).(*usecases.WeatherInput))
+			}).Return("reply").Once()
+			response := invoke(newController(m), eventBody(invalidEvent+","+textEvent("valid-token", "u", "大阪")), true)
+			assert.Equal(t, 200, response.Code)
+			assert.Equal(t, []usecases.WeatherInput{{City: "osaka,JP", Appid: "appid-value"}}, got)
+			r := getRecords()
+			require.Len(t, r, 1)
+			assert.Equal(t, "valid-token", r[0].replyToken)
+			m.AssertExpectations(t)
+		}
+	})
 	t.Run("reply API errors are logged", func(t *testing.T) {
 		for _, event := range []string{textEvent("TOKENMARK", "USERMARK", "TEXTMARK"), locationEvent("TOKENMARK", "USERMARK", "TITLEMARK", "ADDRESSMARK", 12.345, 67.89)} {
 			reset()
