@@ -7,9 +7,20 @@ Intercepts run_command tool calls to prevent destructive or unauthorized git ope
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
+import importlib.util
+sys.dont_write_bytecode = True
+
+PARSER_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.claude/hooks/lib/shell_segments.py"))
+PARSER_SPEC = importlib.util.spec_from_file_location("shell_segments", PARSER_PATH)
+PARSER = importlib.util.module_from_spec(PARSER_SPEC) if PARSER_SPEC else None
+try:
+    if PARSER is None or PARSER_SPEC.loader is None:
+        raise ImportError("shell parser unavailable")
+    PARSER_SPEC.loader.exec_module(PARSER)
+except Exception:
+    PARSER = None
 
 
 def check_command_tokens(tokens, depth=0):
@@ -151,7 +162,8 @@ def check_command_tokens(tokens, depth=0):
             return True, "git checkout による作業ツリーの復元・変更破棄は禁止されています。変更は破棄せず作業ツリーに残したまま報告してください。"
         if positional:
             path = positional[0]
-            exists = os.path.exists(path)
+            top = subprocess.run(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            exists = os.path.exists(path) or (top.returncode == 0 and os.path.exists(os.path.join(top.stdout.strip(), path)))
             resolves = subprocess.run(["git", "rev-parse", "--verify", f"{path}^{{commit}}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
             if exists and not resolves:
                 return True, "git checkout による作業ツリーの復元・変更破棄は禁止されています。変更は破棄せず作業ツリーに残したまま報告してください。"
@@ -170,18 +182,9 @@ def parse_and_check(command_line, depth=0):
         return False, None
 
     try:
-        # shlex's own comment handling also eats the newline, which would hide the
-        # command on the next line. Drop comment-only lines and disable it instead.
-        source = "".join(
-            line
-            for line in command_line.splitlines(keepends=True)
-            if not line.lstrip().startswith("#")
-        )
-        lexer = shlex.shlex(source, posix=True, punctuation_chars=";&|()\n")
-        lexer.commenters = ""
-        lexer.whitespace = " \t\r"
-        lexer.whitespace_split = True
-        tokens = list(lexer)
+        if PARSER is None:
+            raise ValueError("parser unavailable")
+        tokens = PARSER.tokens(command_line)
     except ValueError:
         # Unbalanced quotes, often just an apostrophe in a comment. Fall back to a
         # crude split that still sees every line, so nothing hides behind it.

@@ -149,4 +149,14 @@ git add staged.go
 printf 'package fmtfixture\n\nimport "fmt"\n' > staged.go
 run pass 'unstaged formatting change does not affect staged blob' 'git commit -m "x"'
 
+# Shared shell lexer regressions.
+run block 'continued -a option' $'git commit -m x \\\n  -a'
+run block 'commit all after command substitution heredoc' $'git commit -am "$(cat <<\'EOF\'\nx\nEOF\n)"'
+run block 'commit all before trailing comment' "git commit -a -m x # don't"
+run pass 'commit message contains -a-looking words' 'git commit -m "fix" # update other.md now'
+run pass 'attached -u value does not become -a' 'git commit -m x -uall'
+run pass 'attached -S value does not become -a' 'git commit -m x -Skeyid'
+run pass 'commit message substitution heredoc content' $'git commit -m "$(cat <<\'EOF\'\nit\'\'s "quoted" -a other.md\nEOF\n)"'
+run pass 'commit output redirection pipeline' 'git commit -m x 2>&1 | tail -3'
+
 exit "$fail"

@@ -103,6 +103,17 @@ run_raw_case "allow" '{"toolCall":{"name":"read_file","args":{"CommandLine":"git
 run_raw_case "allow" '' "allow empty stdin"
 run_raw_case "allow" '{invalid json' "allow invalid json"
 
+# Shared shell lexer regressions.
+run_case "deny" $'git checkout \\\n  -- README.md' "deny continued checkout"
+run_case "deny" $'cd . && \\\ngit push' "deny push after continued chain"
+run_case "deny" 'git push 2>&1 | tail -3' "deny push before merged stderr pipeline"
+run_case "allow" 'git checkout develop 2>/dev/null' "allow checkout with stderr redirection"
+run_case "allow" 'git checkout develop 2>&1 | tail -3' "allow checkout pipeline"
+run_case "allow" 'git checkout -b x origin/develop 2>&1' "allow checkout branch with merged stderr"
+run_case "allow" 'git checkout develop # switch' "allow checkout trailing comment"
+run_case "allow" 'git checkout -b x # new branch' "allow branch trailing comment"
+run_case "allow" $'cat > d.md <<\'EOF\'\ngit commit -m x\nEOF' "allow heredoc mentioning commit"
+
 if [ "$failures" -ne 0 ]; then
   echo "Total failures: ${failures}" >&2
   exit 1

@@ -17,6 +17,7 @@ git config user.email t@example.com
 git config user.name test
 
 printf 'clean\n' > clean.txt
+printf 'readme\n' > README.md
 printf 'dirty\n' > dirty.txt
 printf 'spaced\n' > 'has space.txt'
 printf 'staged\n' > staged.txt
@@ -25,6 +26,9 @@ mkdir -p usecases
 printf 'nested\n' > docs/nested.txt
 git add -A >/dev/null
 git commit -qm init
+
+# README.md has tracked uncommitted changes for the required command cases.
+printf 'readme edited\n' > README.md
 
 # dirty.txt has an unstaged edit; staged.txt has a staged one; docs/nested.txt dirty.
 printf 'dirty edited\n' > dirty.txt
@@ -105,6 +109,10 @@ run block 'relative -C after cd'        'cd docs && git -C .. restore dirty.txt'
 run block 'forced switch over dirt'     'git checkout -f HEAD'
 run pass  'commented-out restore'       $'# git restore dirty.txt\necho hi'
 
+run block 'after an escaped quote in a string' $'echo "a \\" # b"\ngit restore dirty.txt'
+run block 'after an escaped quote outside one' $'echo it\\\'s\ngit restore dirty.txt'
+run pass  'escaped quotes in a message' 'git commit -m "say \"git restore .\" # note"'
+
 # --- the same commands where nothing would be lost -----------------------
 run pass 'checkout -- <clean file>'         'git checkout -- clean.txt'
 run pass 'restore <clean file>'             'git restore clean.txt'
@@ -115,6 +123,24 @@ run pass 'commit message mentions restore'  'git commit -m "docs: explain git re
 run pass 'heredoc body mentions restore'    $'cat <<\'EOF\'\ngit restore dirty.txt\nEOF'
 run pass 'checkout clean file without separator' 'git checkout clean.txt'
 run pass 'checkout -- <untracked path>'     'git checkout -- nosuchfile.txt'
+
+# Shared shell lexer regressions.
+mkdir -p sub
+run block 'continued restore' $'git restore \\\n  README.md'
+run block 'continued checkout' $'git checkout \\\n  -- README.md'
+run block 'restore after continued chain' $'cd . && \\\ngit restore README.md'
+run block 'restore after git top-level cd' 'cd "$(git rev-parse --show-toplevel)" && git restore README.md'
+run block 'restore after git top-level cd from subdirectory' 'cd sub && cd "$(git rev-parse --show-toplevel)" && git restore README.md'
+run block 'restore after parenthesized cd' '(cd sub && ls); git restore README.md'
+run block 'restore after here-string' $'cat <<< "hi"\ngit restore README.md'
+run block 'restore after arithmetic shift' $'echo $((1<<2))\ngit restore README.md'
+run block 'restore before redirect pipeline' 'git restore README.md 2>&1 | tail -3'
+run block 'restore after timeout prefix' 'timeout 5 git restore README.md'
+run pass 'newline in commit message and comment' $'git commit -m "docs: explain git checkout\n\n#12"'
+run pass 'checkout with trailing comment' "git checkout develop # don't stay here"
+run pass 'ANSI quoted commit message with escaped quote' "git commit -m \$'don\\'t use git restore'"
+run pass 'checkout pipeline with merged stderr' 'git checkout develop 2>&1 | tail -3'
+run pass 'checkout value flag is not force' 'git checkout -bfix'
 
 if [ "$fail" -ne 0 ]; then
   echo 'git-restore-guard: FAILED'

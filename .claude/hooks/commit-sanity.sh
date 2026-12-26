@@ -37,29 +37,23 @@ esac
 # Index-based checks are bypassed by commit options that add files implicitly,
 # and by path-limited commits. Parse only the first shell command's arguments.
 unsafe_commit_args=0
-if command -v python3 >/dev/null 2>&1 && [[ "$cmd" != *'<<'* ]]; then
-  parsed=$(python3 - "$cmd" <<'PY'
-import shlex, subprocess, sys
+if command -v python3 >/dev/null 2>&1; then
+  parsed=$(python3 -B - "$cmd" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/shell_segments.py" <<'PY'
+import importlib.util, subprocess, sys
 
 command = sys.argv[1]
+spec = importlib.util.spec_from_file_location('shell_segments', sys.argv[2])
+module = importlib.util.module_from_spec(spec)
 try:
-    # Newlines are separators only outside quotes, so a multi-line message stays
-    # one token. Comment handling is off because it would swallow the newline.
-    lex = shlex.shlex(command, posix=True, punctuation_chars=';&|\n')
-    lex.whitespace = ' \t\r'
-    lex.commenters = ''
-    lex.whitespace_split = True
-    tokens = list(lex)
-    first = []
-    for token in tokens:
-        if token and set(token) <= set(';&|\n'):
-            break
-        first.append(token)
+    spec.loader.exec_module(module)
+    first = module.segments(command)[0]
     if len(first) < 2 or first[:2] != ['git', 'commit']:
         sys.exit(0)
     args = first[2:]
-except Exception:
+except ValueError:
+    if command.startswith('git commit'): sys.exit(0)
     sys.exit(0)
+except Exception: sys.exit(0)
 
 value_options = {'-m', '-F', '-C', '-c', '-t', '--message', '--file', '--author',
                  '--date', '--reuse-message', '--reedit-message', '--template',
@@ -92,7 +86,7 @@ while i < len(args):
             flags = arg[1:]
             # A short value-taking option consumes the rest of its token or
             # the next argument, so its text cannot be a path or a flag.
-            value_positions = [(flags.index(flag), flag) for flag in 'mFCct' if flag in flags]
+            value_positions = [(flags.index(flag), flag) for flag in 'mFCctuS' if flag in flags]
             value_position, value_short = min(value_positions) if value_positions else (len(flags), None)
             if any(flag in flags[:value_position] for flag in 'aip'):
                 unsafe = True
