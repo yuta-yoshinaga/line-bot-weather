@@ -7,19 +7,24 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
 )
 
+const openWeatherMapClientTimeout = 5 * time.Second
+
 // OpenWeatherMapRepository 天気情報取得リポジトリ
 type OpenWeatherMapRepository struct {
 	weatherURL string
+	client     *http.Client
 }
 
 // NewOpenWeatherMapRepository コンストラクタ
 func NewOpenWeatherMapRepository(weatherURL string) *OpenWeatherMapRepository {
 	openWeatherMapRepository := new(OpenWeatherMapRepository)
 	openWeatherMapRepository.weatherURL = weatherURL
+	openWeatherMapRepository.client = &http.Client{Timeout: openWeatherMapClientTimeout}
 	return openWeatherMapRepository
 }
 
@@ -28,7 +33,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query
 	currentWeather := new(domain.CurrentWeather)
 	url := openWeatherMapRepository.weatherURL
 	url += "?" + query
-	resp, err := http.Get(url)
+	resp, err := openWeatherMapRepository.client.Get(url)
 	if err != nil {
 		fmt.Println("HTTP GET error:", withoutURL(err))
 		return nil
