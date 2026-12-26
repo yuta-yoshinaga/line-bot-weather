@@ -55,15 +55,15 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
 - **`internal/usecase`**: Business logic (`WeatherInteractor`), input structs, repository interface, and repository mock.
 - **`internal/usecase/presenter`**: `WeatherOutput`, `WeatherPresenterIF`, and its mock.
-- **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherContller`, `WeatherLineContller`) and interfaces.
+- **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`) and interfaces.
 - **`internal/adapter/controller/usecase`**: `WeatherInteractor_mock.go` for controller tests.
 - **`internal/adapter/presenter`**: Formats weather output into reply text (`WeatherPresenter`).
 - **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`) and DI wiring (`FactoryMethod.go`).
 
 - **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
-- **HTTP entrypoints**: `/` (`GetWeather`) and `/callback` (`GetWeatherLine`) in [`cmd/server/main.go`](cmd/server/main.go).
+- **HTTP entrypoints**: `/` (`GetWeather`), `/callback` (`GetWeatherLine`), and `/healthz` (Render health check; does not call the weather API) in [`cmd/server/main.go`](cmd/server/main.go).
 - Render build command must target `./cmd/server`.
-- **Existing spelling**: `Contller` (`WeatherContller`, `WeatherLineContller`, and related files/methods) is intentional legacy naming — do not rename it opportunistically.
+- Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
 
 ## Testing
 

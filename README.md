@@ -23,9 +23,6 @@ golangci-lint run ./...
 ```
 環境変数・層構造・テスト方針などの詳細は [`CLAUDE.md`](CLAUDE.md) を参照してください。
 
-## Future Releases
-CI で静的コード解析を実行するようになったため、残りは CI 失敗時に Render のデプロイを止める設定。
-
 ## Contribution
 1. Fork it
 2. Create your feature branch

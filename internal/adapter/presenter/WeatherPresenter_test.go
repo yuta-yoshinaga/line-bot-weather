@@ -32,7 +32,7 @@ func TestWeatherPresenter_GetWeatherText(t *testing.T) {
 	t.Run("failed", func(t *testing.T) {
 		weatherPresenter := NewWeatherPresenter()
 		res := weatherPresenter.GetWeatherText(nil)
-		assert.Equal(t, "", res)
+		assert.Equal(t, "天気を取得できませんでした。時間をおいてお試しください。", res)
 	})
 	t.Run("failed", func(t *testing.T) {
 		weatherPresenter := NewWeatherPresenter()
@@ -40,7 +40,7 @@ func TestWeatherPresenter_GetWeatherText(t *testing.T) {
 			Weather: nil,
 		}
 		res := weatherPresenter.GetWeatherText(currentWeather)
-		assert.Equal(t, "", res)
+		assert.Equal(t, "天気を取得できませんでした。時間をおいてお試しください。", res)
 	})
 	t.Run("failed", func(t *testing.T) {
 		weatherPresenter := NewWeatherPresenter()
@@ -50,6 +50,6 @@ func TestWeatherPresenter_GetWeatherText(t *testing.T) {
 			},
 		}
 		res := weatherPresenter.GetWeatherText(currentWeather)
-		assert.Equal(t, "", res)
+		assert.Equal(t, "天気を取得できませんでした。時間をおいてお試しください。", res)
 	})
 }

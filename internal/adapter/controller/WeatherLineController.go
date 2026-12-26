@@ -12,30 +12,32 @@ import (
 	"github.com/line/line-bot-sdk-go/linebot"
 )
 
-// WeatherLineContller LINE天気情報取得コントローラ
-type WeatherLineContller struct {
-	WeatherContller
+const weatherLineUsageGuidance = "都道府県名（例: 大阪）か位置情報を送ると、その場所の天気をお知らせします。"
+
+// WeatherLineController LINE天気情報取得コントローラ
+type WeatherLineController struct {
+	WeatherController
 	ChannelSecret string
 	ChannelToken  string
 	clientOptions []linebot.ClientOption
 }
 
-// NewWeatherLineContller コンストラクタ
-func NewWeatherLineContller(interactor usecase.WeatherInteractorIF, Appid string, ChannelSecret string, ChannelToken string) *WeatherLineContller {
-	weatherContller := new(WeatherLineContller)
-	weatherContller.interactor = interactor
-	weatherContller.Appid = Appid
-	weatherContller.ChannelSecret = ChannelSecret
-	weatherContller.ChannelToken = ChannelToken
-	return weatherContller
+// NewWeatherLineController コンストラクタ
+func NewWeatherLineController(interactor usecase.WeatherInteractorIF, Appid string, ChannelSecret string, ChannelToken string) *WeatherLineController {
+	weatherController := new(WeatherLineController)
+	weatherController.interactor = interactor
+	weatherController.Appid = Appid
+	weatherController.ChannelSecret = ChannelSecret
+	weatherController.ChannelToken = ChannelToken
+	return weatherController
 }
 
 // GetWeatherLine 天気情報取得メソッド
-func (weatherContller WeatherLineContller) GetWeatherLine(w http.ResponseWriter, r *http.Request) {
+func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWriter, r *http.Request) {
 	bot, err := linebot.New(
-		weatherContller.ChannelSecret,
-		weatherContller.ChannelToken,
-		weatherContller.clientOptions...,
+		weatherController.ChannelSecret,
+		weatherController.ChannelToken,
+		weatherController.clientOptions...,
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -51,7 +53,7 @@ func (weatherContller WeatherLineContller) GetWeatherLine(w http.ResponseWriter,
 	}
 	for _, event := range events {
 		input := new(usecase.WeatherInput)
-		input.Appid = weatherContller.Appid
+		input.Appid = weatherController.Appid
 		fmt.Println("LINE event:", event.Type)
 		if event.Type == linebot.EventTypeMessage {
 			switch message := event.Message.(type) {
@@ -61,7 +63,11 @@ func (weatherContller WeatherLineContller) GetWeatherLine(w http.ResponseWriter,
 					continue
 				}
 				input.City = getCityNameASCII(message.Text)
-				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(weatherContller.interactor.GetCurrentWeather(input))).Do(); err != nil {
+				reply := weatherLineUsageGuidance
+				if input.City != "" {
+					reply = weatherController.interactor.GetCurrentWeather(input)
+				}
+				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(reply)).Do(); err != nil {
 					log.Print(err)
 				}
 			case *linebot.LocationMessage:
@@ -71,7 +77,7 @@ func (weatherContller WeatherLineContller) GetWeatherLine(w http.ResponseWriter,
 				}
 				input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
 				input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
-				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(weatherContller.interactor.GetCurrentWeather(input))).Do(); err != nil {
+				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(weatherController.interactor.GetCurrentWeather(input))).Do(); err != nil {
 					log.Print(err)
 				}
 			}
@@ -175,8 +181,6 @@ func getCityNameASCII(text string) string {
 		res = "kagoshima,JP"
 	} else if strings.HasPrefix(text, "沖縄") {
 		res = "okinawa,JP"
-	} else {
-		res = "tokyo,JP"
 	}
 	return res
 }

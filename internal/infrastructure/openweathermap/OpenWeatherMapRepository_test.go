@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -127,4 +128,35 @@ func TestOpenWeatherMapRepository_DoesNotLogLocationResponse(t *testing.T) {
 	assert.NotContains(t, output, "12.34")
 	assert.NotContains(t, output, "56.78")
 	assert.Contains(t, output, "OpenWeatherMap status: 200")
+}
+
+func TestOpenWeatherMapRepository_GetCurrentWeather_Timeout(t *testing.T) {
+	releaseHandler := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case <-releaseHandler:
+		case <-time.After(3 * time.Second):
+		}
+		_, _ = fmt.Fprint(w, `{"cod":200}`)
+	}))
+	repository := NewOpenWeatherMapRepository(server.URL)
+	repository.client.Timeout = 50 * time.Millisecond
+
+	started := time.Now()
+	output := captureStdout(t, func() {
+		assert.Nil(t, repository.GetCurrentWeather("appid=secret-key"))
+	})
+	assert.Less(t, time.Since(started), 2*time.Second)
+	assert.NotContains(t, output, "secret-key")
+	assert.NotContains(t, output, "appid")
+	assert.Contains(t, output, "HTTP GET error:")
+
+	close(releaseHandler)
+	server.Close()
+}
+
+func TestNewOpenWeatherMapRepository_ClientTimeout(t *testing.T) {
+	repository := NewOpenWeatherMapRepository("")
+	require.NotNil(t, repository.client)
+	assert.Equal(t, 5*time.Second, repository.client.Timeout)
 }
