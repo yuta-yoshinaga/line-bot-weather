@@ -12,7 +12,7 @@ cd line-bot-weather
 ```
 
 ### Deploy
-[render live](https://line-bot-weather.onrender.com/)
+[render live](https://line-bot-weather-zif0.onrender.com/)
 [render dev](https://line-bot-weather-dev.onrender.com/)
 
 ## Development
