@@ -51,7 +51,7 @@ func locationEvent(token, user, title, address string, lat, lon float64) string 
 	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0,"message":{"type":"location","id":"2","title":%q,"address":%q,"latitude":%v,"longitude":%v}}`, token, user, title, address, lat, lon)
 }
 
-func TestWeatherLineContller_GetWeatherLine(t *testing.T) {
+func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 	const secret, token = "channel-secret", "channel-token"
 	var mu sync.Mutex
 	var records []replyRecord
@@ -75,12 +75,12 @@ func TestWeatherLineContller_GetWeatherLine(t *testing.T) {
 
 	reset := func() { mu.Lock(); records = nil; status = http.StatusOK; mu.Unlock() }
 	getRecords := func() []replyRecord { mu.Lock(); defer mu.Unlock(); return append([]replyRecord(nil), records...) }
-	newController := func(m *mockusecase.WeatherInteractorMock) *WeatherLineContller {
-		c := NewWeatherLineContller(m, "appid-value", secret, token)
+	newController := func(m *mockusecase.WeatherInteractorMock) *WeatherLineController {
+		c := NewWeatherLineController(m, "appid-value", secret, token)
 		c.clientOptions = []linebot.ClientOption{linebot.WithEndpointBase(server.URL)}
 		return c
 	}
-	invoke := func(c *WeatherLineContller, body []byte, valid bool) *httptest.ResponseRecorder {
+	invoke := func(c *WeatherLineController, body []byte, valid bool) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		c.GetWeatherLine(w, signedRequest(secret, body, valid))
 		return w
@@ -218,7 +218,7 @@ func TestGetCityNameASCII(t *testing.T) {
 	}
 }
 
-func TestWeatherLineContller_DoesNotLogPersonalData(t *testing.T) {
+func TestWeatherLineController_DoesNotLogPersonalData(t *testing.T) {
 	const secret, token = "secret", "token"
 	var mu sync.Mutex
 	var recorded []string
@@ -237,7 +237,7 @@ func TestWeatherLineContller_DoesNotLogPersonalData(t *testing.T) {
 	defer server.Close()
 	m := mockusecase.NewWeatherInteractorMock()
 	m.On("GetCurrentWeather", mock.Anything).Return("safe reply").Twice()
-	c := NewWeatherLineContller(m, "appid", secret, token)
+	c := NewWeatherLineController(m, "appid", secret, token)
 	c.clientOptions = []linebot.ClientOption{linebot.WithEndpointBase(server.URL)}
 	body := eventBody(textEvent("REPLYTOKENMARK", "USERIDMARK", "TEXTMARK") + "," + locationEvent("LOCATIONTOKENMARK", "USERIDMARK2", "TITLEMARK", "ADDRESSMARK", 12.345, 67.89))
 	oldOut, oldLog := os.Stdout, log.Writer()
