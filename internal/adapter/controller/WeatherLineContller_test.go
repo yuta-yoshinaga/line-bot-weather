@@ -1,0 +1,267 @@
+package controller
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/line/line-bot-sdk-go/linebot"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	mockusecase "github.com/yuta-yoshinaga/line-bot-weather/internal/adapter/controller/usecase"
+	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
+)
+
+type replyRecord struct {
+	path, authorization, replyToken, text string
+}
+
+func signedRequest(secret string, body []byte, valid bool) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/callback", bytes.NewReader(body))
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	if !valid {
+		signature = "invalid"
+	}
+	req.Header.Set("X-Line-Signature", signature)
+	return req
+}
+
+func eventBody(event string) []byte { return []byte(`{"events":[` + event + `]}`) }
+
+func textEvent(token, user, value string) string {
+	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0,"message":{"type":"text","id":"1","text":%q}}`, token, user, value)
+}
+
+func locationEvent(token, user, title, address string, lat, lon float64) string {
+	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0,"message":{"type":"location","id":"2","title":%q,"address":%q,"latitude":%v,"longitude":%v}}`, token, user, title, address, lat, lon)
+}
+
+func TestWeatherLineContller_GetWeatherLine(t *testing.T) {
+	const secret, token = "channel-secret", "channel-token"
+	var mu sync.Mutex
+	var records []replyRecord
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			ReplyToken string `json:"replyToken"`
+			Messages   []struct {
+				Text string `json:"text"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		records = append(records, replyRecord{r.URL.Path, r.Header.Get("Authorization"), payload.ReplyToken, payload.Messages[0].Text})
+		currentStatus := status
+		mu.Unlock()
+		w.WriteHeader(currentStatus)
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer server.Close()
+
+	reset := func() { mu.Lock(); records = nil; status = http.StatusOK; mu.Unlock() }
+	getRecords := func() []replyRecord { mu.Lock(); defer mu.Unlock(); return append([]replyRecord(nil), records...) }
+	newController := func(m *mockusecase.WeatherInteractorMock) *WeatherLineContller {
+		c := NewWeatherLineContller(m, "appid-value", secret, token)
+		c.clientOptions = []linebot.ClientOption{linebot.WithEndpointBase(server.URL)}
+		return c
+	}
+	invoke := func(c *WeatherLineContller, body []byte, valid bool) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		c.GetWeatherLine(w, signedRequest(secret, body, valid))
+		return w
+	}
+
+	t.Run("invalid signature and malformed JSON", func(t *testing.T) {
+		for _, tc := range []struct {
+			body  []byte
+			valid bool
+			code  int
+		}{{eventBody(textEvent("r", "u", "x")), false, 400}, {[]byte("not json"), true, 500}} {
+			reset()
+			m := mockusecase.NewWeatherInteractorMock()
+			c := newController(m)
+			assert.Equal(t, tc.code, invoke(c, tc.body, tc.valid).Code)
+			m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+			assert.Empty(t, getRecords())
+		}
+	})
+	t.Run("text and location reply", func(t *testing.T) {
+		for _, tc := range []struct {
+			body                              []byte
+			city, lat, lon, reply, replyToken string
+		}{
+			{eventBody(textEvent("text-reply", "user", "大阪の天気")), "osaka,JP", "", "", "forecast text", "text-reply"},
+			{eventBody(locationEvent("location-reply", "user", "title", "address", 34.7, 135.5)), "", "34.7", "135.5", "location forecast", "location-reply"},
+		} {
+			reset()
+			m := mockusecase.NewWeatherInteractorMock()
+			var got usecase.WeatherInput
+			m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return(tc.reply).Once()
+			assert.Equal(t, 200, invoke(newController(m), tc.body, true).Code)
+			assert.Equal(t, tc.city, got.City)
+			assert.Equal(t, tc.lat, got.Lat)
+			assert.Equal(t, tc.lon, got.Lon)
+			assert.Equal(t, "appid-value", got.Appid)
+			r := getRecords()
+			require.Len(t, r, 1)
+			assert.Equal(t, "/v2/bot/message/reply", r[0].path)
+			assert.Equal(t, "Bearer "+token, r[0].authorization)
+			assert.Equal(t, tc.replyToken, r[0].replyToken)
+			assert.Equal(t, tc.reply, r[0].text)
+			m.AssertExpectations(t)
+		}
+	})
+	t.Run("ignored events", func(t *testing.T) {
+		for _, event := range []string{textEvent(strings.Repeat("0", 32), "u", "x"), locationEvent(strings.Repeat("0", 32), "u", "t", "a", 1, 2), `{"type":"follow","replyToken":"follow-token","source":{"type":"user","userId":"u"},"timestamp":0}`, `{"type":"message","replyToken":"sticker-token","source":{"type":"user","userId":"u"},"timestamp":0,"message":{"type":"sticker","id":"3","packageId":"1","stickerId":"1"}}`} {
+			reset()
+			m := mockusecase.NewWeatherInteractorMock()
+			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
+			m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+			assert.Empty(t, getRecords())
+		}
+	})
+	t.Run("multiple texts", func(t *testing.T) {
+		reset()
+		m := mockusecase.NewWeatherInteractorMock()
+		m.On("GetCurrentWeather", mock.Anything).Return("reply").Twice()
+		body := eventBody(textEvent("first-token", "u", "大阪") + "," + textEvent("second-token", "u", "東京"))
+		assert.Equal(t, 200, invoke(newController(m), body, true).Code)
+		r := getRecords()
+		require.Len(t, r, 2)
+		assert.Equal(t, "first-token", r[0].replyToken)
+		assert.Equal(t, "second-token", r[1].replyToken)
+	})
+	t.Run("mixed text and location inputs are independent", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			first, second string
+			want          []usecase.WeatherInput
+		}{
+			{"text then location", textEvent("text-token", "u", "大阪"), locationEvent("location-token", "u", "title", "address", 34.7, 135.5), []usecase.WeatherInput{{City: "osaka,JP", Appid: "appid-value"}, {Lat: "34.7", Lon: "135.5", Appid: "appid-value"}}},
+			{"location then text", locationEvent("location-token", "u", "title", "address", 34.7, 135.5), textEvent("text-token", "u", "大阪"), []usecase.WeatherInput{{Lat: "34.7", Lon: "135.5", Appid: "appid-value"}, {City: "osaka,JP", Appid: "appid-value"}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				reset()
+				m := mockusecase.NewWeatherInteractorMock()
+				var got []usecase.WeatherInput
+				m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) {
+					got = append(got, *args.Get(0).(*usecase.WeatherInput))
+				}).Return("reply").Twice()
+				body := eventBody(tc.first + "," + tc.second)
+				assert.Equal(t, 200, invoke(newController(m), body, true).Code)
+				assert.Equal(t, tc.want, got)
+				m.AssertExpectations(t)
+			})
+		}
+	})
+	t.Run("invalid reply tokens do not stop later valid events", func(t *testing.T) {
+		invalidToken := strings.Repeat("0", 32)
+		for _, invalidEvent := range []string{textEvent(invalidToken, "u", "ignored"), locationEvent(invalidToken, "u", "title", "address", 1, 2)} {
+			reset()
+			m := mockusecase.NewWeatherInteractorMock()
+			var got []usecase.WeatherInput
+			m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) {
+				got = append(got, *args.Get(0).(*usecase.WeatherInput))
+			}).Return("reply").Once()
+			response := invoke(newController(m), eventBody(invalidEvent+","+textEvent("valid-token", "u", "大阪")), true)
+			assert.Equal(t, 200, response.Code)
+			assert.Equal(t, []usecase.WeatherInput{{City: "osaka,JP", Appid: "appid-value"}}, got)
+			r := getRecords()
+			require.Len(t, r, 1)
+			assert.Equal(t, "valid-token", r[0].replyToken)
+			m.AssertExpectations(t)
+		}
+	})
+	t.Run("reply API errors are logged", func(t *testing.T) {
+		for _, event := range []string{textEvent("TOKENMARK", "USERMARK", "TEXTMARK"), locationEvent("TOKENMARK", "USERMARK", "TITLEMARK", "ADDRESSMARK", 12.345, 67.89)} {
+			reset()
+			mu.Lock()
+			status = http.StatusInternalServerError
+			mu.Unlock()
+			m := mockusecase.NewWeatherInteractorMock()
+			m.On("GetCurrentWeather", mock.Anything).Return("reply").Once()
+			var logs bytes.Buffer
+			old := log.Writer()
+			log.SetOutput(&logs)
+			defer log.SetOutput(old)
+			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
+			assert.Contains(t, logs.String(), "APIError 500")
+			for _, marker := range []string{"TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
+				assert.NotContains(t, logs.String(), marker)
+			}
+		}
+	})
+}
+
+func TestGetCityNameASCII(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"北海道", "hokkaido,JP"}, {"青森", "aomori,JP"}, {"岩手", "iwate,JP"}, {"宮城", "miyagi,JP"}, {"秋田", "akita,JP"}, {"山形", "yamagata,JP"}, {"福島", "fukushima,JP"},
+		{"茨城", "ibaraki,JP"}, {"栃木", "tochigi,JP"}, {"群馬", "gunma,JP"}, {"埼玉", "saitama,JP"}, {"千葉", "chiba,JP"}, {"東京", "tokyo,JP"}, {"神奈川", "kanagawa,JP"}, {"新潟", "niigata,JP"}, {"富山", "toyama,JP"}, {"石川", "ishikawa,JP"}, {"福井", "fukui,JP"}, {"山梨", "yamanashi,JP"}, {"長野", "nagano,JP"}, {"岐阜", "gifu,JP"}, {"静岡", "shizuoka,JP"}, {"愛知", "aichi,JP"}, {"三重", "mie,JP"}, {"滋賀", "shiga,JP"}, {"京都", "kyoto,JP"}, {"大阪", "osaka,JP"}, {"兵庫", "hyogo,JP"}, {"奈良", "nara,JP"}, {"和歌山", "wakayama,JP"}, {"鳥取", "tottori,JP"}, {"島根", "shimane,JP"}, {"岡山", "okayama,JP"}, {"広島", "hiroshima,JP"}, {"山口", "yamaguchi,JP"}, {"徳島", "tokushima,JP"}, {"香川", "kagawa,JP"}, {"愛媛", "ehime,JP"}, {"高知", "kochi,JP"}, {"福岡", "fukuoka,JP"}, {"佐賀", "saga,JP"}, {"長崎", "nagasaki,JP"}, {"熊本", "kumamoto,JP"}, {"大分", "oita,JP"}, {"宮崎", "miyazaki,JP"}, {"鹿児島", "kagoshima,JP"}, {"沖縄", "okinawa,JP"}, {"該当なし", "tokyo,JP"}, {"", "tokyo,JP"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) { assert.Equal(t, tc.want, getCityNameASCII(tc.input)) })
+	}
+}
+
+func TestWeatherLineContller_DoesNotLogPersonalData(t *testing.T) {
+	const secret, token = "secret", "token"
+	var mu sync.Mutex
+	var recorded []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Messages []struct {
+				Text string `json:"text"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		recorded = append(recorded, b.Messages[0].Text)
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer server.Close()
+	m := mockusecase.NewWeatherInteractorMock()
+	m.On("GetCurrentWeather", mock.Anything).Return("safe reply").Twice()
+	c := NewWeatherLineContller(m, "appid", secret, token)
+	c.clientOptions = []linebot.ClientOption{linebot.WithEndpointBase(server.URL)}
+	body := eventBody(textEvent("REPLYTOKENMARK", "USERIDMARK", "TEXTMARK") + "," + locationEvent("LOCATIONTOKENMARK", "USERIDMARK2", "TITLEMARK", "ADDRESSMARK", 12.345, 67.89))
+	oldOut, oldLog := os.Stdout, log.Writer()
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	var logs bytes.Buffer
+	os.Stdout = writer
+	log.SetOutput(&logs)
+	assert.Equal(t, 200, func() int {
+		w := httptest.NewRecorder()
+		c.GetWeatherLine(w, signedRequest(secret, body, true))
+		return w.Code
+	}())
+	_ = writer.Close()
+	os.Stdout = oldOut
+	log.SetOutput(oldLog)
+	stdout, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	_ = reader.Close()
+	output := string(stdout) + logs.String()
+	for _, marker := range []string{"TEXTMARK", "12.345", "67.89", "ADDRESSMARK", "TITLEMARK", "USERIDMARK", "REPLYTOKENMARK", "LOCATIONTOKENMARK"} {
+		assert.NotContains(t, output, marker)
+	}
+	assert.Contains(t, output, "LINE event: message")
+	assert.Contains(t, output, "LINE message: text")
+	assert.Contains(t, output, "LINE message: location")
+}
