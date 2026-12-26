@@ -35,7 +35,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query
 	}
 	defer func() { _ = resp.Body.Close() }()
 	byteArray, _ := io.ReadAll(resp.Body)
-	fmt.Println(string(byteArray))
+	fmt.Println("OpenWeatherMap status:", resp.StatusCode)
 	jsonBytes := ([]byte)(byteArray)
 	if err := json.Unmarshal(jsonBytes, currentWeather); err != nil {
 		fmt.Println("JSON Unmarshal error:", err)
