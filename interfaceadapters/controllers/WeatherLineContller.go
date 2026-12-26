@@ -49,16 +49,16 @@ func (weatherContller WeatherLineContller) GetWeatherLine(w http.ResponseWriter,
 		}
 		return
 	}
-	input := new(usecases.WeatherInput)
-	input.Appid = weatherContller.Appid
 	for _, event := range events {
+		input := new(usecases.WeatherInput)
+		input.Appid = weatherContller.Appid
 		fmt.Println("LINE event:", event.Type)
 		if event.Type == linebot.EventTypeMessage {
 			switch message := event.Message.(type) {
 			case *linebot.TextMessage:
 				fmt.Println("LINE message:", linebot.MessageTypeText)
 				if event.ReplyToken == "00000000000000000000000000000000" {
-					return
+					continue
 				}
 				input.City = getCityNameASCII(message.Text)
 				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(weatherContller.usecase.GetCurrentWeather(input))).Do(); err != nil {
@@ -67,7 +67,7 @@ func (weatherContller WeatherLineContller) GetWeatherLine(w http.ResponseWriter,
 			case *linebot.LocationMessage:
 				fmt.Println("LINE message:", linebot.MessageTypeLocation)
 				if event.ReplyToken == "00000000000000000000000000000000" {
-					return
+					continue
 				}
 				input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
 				input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
