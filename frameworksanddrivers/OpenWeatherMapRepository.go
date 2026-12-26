@@ -2,9 +2,11 @@ package frameworksanddrivers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 
 	"github.com/yuta-yoshinaga/line-bot-weather/entities"
 )
@@ -28,7 +30,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query
 	url += "?" + query
 	resp, err := http.Get(url)
 	if err != nil {
-		fmt.Println("HTTP GET error:", err)
+		fmt.Println("HTTP GET error:", withoutURL(err))
 		return nil
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -40,4 +42,13 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query
 		return nil
 	}
 	return currentWeather
+}
+
+// withoutURL は、APIキーを含むリクエストURLがログに残らないよう、エラーから原因だけを取り出す
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
