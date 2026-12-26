@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measure statement coverage for changed Go packages in usecases/ and interfaceadapters/.
+# Measure statement coverage for changed Go packages under internal/usecase/ and internal/adapter/.
 set -uo pipefail
 cd "$(dirname "$0")/../../../.." || exit 1
 BASE="${1:-develop}"
@@ -16,7 +16,8 @@ if [ -z "$changed" ]; then
   exit 0
 fi
 
-pkgs=$(printf '%s\n' "$changed" | grep -E '^(usecases|interfaceadapters)/.*\.go$' | grep -v '_test\.go$' | xargs -r -n1 dirname | sort -u || true)
+# Mock-only packages define interfaces and test doubles, so they are excluded from coverage.
+pkgs=$(printf '%s\n' "$changed" | grep -E '^internal/(usecase|adapter)/.*\.go$' | grep -v '_test\.go$' | grep -v -E '^internal/(usecase/presenter|adapter/controller/usecase)/' | xargs -r -n1 dirname | sort -u || true)
 live_pkgs=''
 for p in $pkgs; do
   if find "$p" -maxdepth 1 -type f -name '*.go' ! -name '*_test.go' -print -quit | grep -q .; then

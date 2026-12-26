@@ -17,12 +17,13 @@ LINE chatbot in Go that receives a location (Japanese prefecture name or current
 ```sh
 # Build & run
 go build ./...
+go build -tags netgo -ldflags '-s -w' -o app ./cmd/server
 set -a; . ./.env; set +a          # Export local env vars (.env is not loaded by the app)
-go run .                          # Start HTTP server on :$PORT
+go run ./cmd/server              # Start HTTP server on :$PORT
 
 # Test & coverage
 go test ./...
-go test -v -run ^TestWeatherInteractor_GetCurrentWeather$ ./usecases   # Single test
+go test -v -run ^TestWeatherInteractor_GetCurrentWeather$ ./internal/usecase   # Single test
 go test -coverprofile=coverage.out -covermode=set ./...                # Coverage profile
 
 # Format & lint
@@ -43,30 +44,34 @@ for t in .claude/hooks/*.test.sh .agents/hooks/*.test.sh; do bash "$t" || echo "
 | `CHANNEL_TOKEN` | LINE Messaging API channel access token |
 | `PORT` | HTTP listen port |
 
-The application does **not** load `.env` files — [`main.go`](main.go) reads only `os.Getenv`. [`.env.example`](.env.example) lists the API variables (`APPID`, `WEATHER_URL`, `CHANNEL_SECRET`, `CHANNEL_TOKEN`; also set `PORT` locally). Export `.env` manually with `set -a; . ./.env; set +a` before running. Tests must not use the network or environment variables.
+The application does **not** load `.env` files — [`cmd/server/main.go`](cmd/server/main.go) reads only `os.Getenv`. [`.env.example`](.env.example) lists the API variables (`APPID`, `WEATHER_URL`, `CHANNEL_SECRET`, `CHANNEL_TOKEN`; also set `PORT` locally). Export `.env` manually with `set -a; . ./.env; set +a` before running. Tests must not use the network or environment variables.
 
 ## Architecture
 
 Clean Architecture with strict inward dependency direction (never reverse it):
 
-`main.go` -> `frameworksanddrivers` -> `interfaceadapters` -> `usecases` -> `entities`
+`cmd/server` -> `internal/infrastructure` -> `internal/adapter` -> `internal/usecase` -> `internal/domain`
 
-- **`entities`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
-- **`usecases`**: Business logic (`WeatherInteractor`), input/output structs, repository/presenter interfaces, and `*Mock.go` mocks.
-- **`interfaceadapters/controllers`**: HTTP and LINE handlers (`WeatherContller`, `WeatherLineContller`), interfaces, and `WeatherInteractorMock.go`.
-- **`interfaceadapters/presenters`**: Formats weather output into reply text (`WeatherPresenter`).
-- **`frameworksanddrivers`**: External API client (`OpenWeatherMapRepository`) and DI wiring (`FactoryMethod.go`).
+- **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
+- **`internal/usecase`**: Business logic (`WeatherInteractor`), input structs, repository interface, and repository mock.
+- **`internal/usecase/presenter`**: `WeatherOutput`, `WeatherPresenterIF`, and its mock.
+- **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherContller`, `WeatherLineContller`) and interfaces.
+- **`internal/adapter/controller/usecase`**: `WeatherInteractor_mock.go` for controller tests.
+- **`internal/adapter/presenter`**: Formats weather output into reply text (`WeatherPresenter`).
+- **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`) and DI wiring (`FactoryMethod.go`).
 
-- **DI**: [`frameworksanddrivers/FactoryMethod.go`](frameworksanddrivers/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
-- **HTTP entrypoints**: `/` (`GetWeather`) and `/callback` (`GetWeatherLine`) in [`main.go`](main.go).
+- **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
+- **HTTP entrypoints**: `/` (`GetWeather`) and `/callback` (`GetWeatherLine`) in [`cmd/server/main.go`](cmd/server/main.go).
+- Render build command must target `./cmd/server`.
+- Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
 - **Existing spelling**: `Contller` (`WeatherContller`, `WeatherLineContller`, and related files/methods) is intentional legacy naming — do not rename it opportunistically.
 
 ## Testing
 
 - Follow **TDD (Red -> Green -> Refactor)**. Unit tests are mandatory and must ship in the same commit as the implementation.
-- **Coverage**: Modified packages (`usecases`, `interfaceadapters`) must reach **80% or higher**, measured with the `coverage-gate` skill (`.claude/skills/coverage-gate/`).
+- **Coverage**: Modified packages under `internal/usecase/` and `internal/adapter/` (excluding the mock-only `internal/usecase/presenter/` and `internal/adapter/controller/usecase/` packages) must reach **80% or higher**, measured with the `coverage-gate` skill (`.claude/skills/coverage-gate/`).
 - **No network or env vars in tests**: Fake external HTTP calls with `net/http/httptest`.
-- **Mocks**: `testify/mock` implementations in `*Mock.go` (`usecases/OpenWeatherMapRepositoryMock.go`, `usecases/WeatherPresenterMock.go`, `interfaceadapters/controllers/WeatherInteractorMock.go`).
+- **Mocks**: `testify/mock` implementations in `*_mock.go` (`internal/usecase/OpenWeatherMapRepository_mock.go`, `internal/usecase/presenter/WeatherPresenter_mock.go`, `internal/adapter/controller/usecase/WeatherInteractor_mock.go`).
 - **Nil checks**: Use `require.NotNil` — `assert.NotEqual(t, nil, ptr)` lets typed nil pointers pass.
 
 ## Hooks

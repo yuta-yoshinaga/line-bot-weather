@@ -12,7 +12,7 @@ cd line-bot-weather
 ```
 
 ### Deploy
-[render live](https://line-bot-weather.onrender.com/)
+[render live](https://line-bot-weather-zif0.onrender.com/)
 [render dev](https://line-bot-weather-dev.onrender.com/)
 
 ## Development
@@ -22,9 +22,6 @@ go test ./...
 golangci-lint run ./...
 ```
 環境変数・層構造・テスト方針などの詳細は [`CLAUDE.md`](CLAUDE.md) を参照してください。
-
-## Future Releases
-CI で静的コード解析を実行するようになったため、残りは CI 失敗時に Render のデプロイを止める設定。
 
 ## Contribution
 1. Fork it
