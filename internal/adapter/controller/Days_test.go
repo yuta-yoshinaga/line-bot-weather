@@ -15,6 +15,7 @@ func TestFindDay(t *testing.T) {
 		supported bool
 	}{
 		{"明々後日", 3, true}, {"明明後日", 3, true}, {"しあさって", 3, true},
+		{"day after tomorrow", 2, true}, {"Osaka day after tomorrow", 2, true}, {"tomorrow", 1, true}, {"ashita", 1, true}, {"today", 0, true}, {"kyou", 0, true}, {"Tōkyō tomorrow", 1, true}, {"Osaka next week", 0, false},
 		{"明後日", 2, true}, {"あさって", 2, true},
 		{"明日", 1, true}, {"あした", 1, true}, {"あすの", 1, true},
 		{"4日後", 4, true}, {"３日後", 3, true}, {"三日後", 3, true},
@@ -46,7 +47,7 @@ func TestWeatherLineReplyReadsUmbrellaAfterDay(t *testing.T) {
 		day      int
 		umbrella bool
 	}{
-		{"大阪明日傘いる？", 1, true}, {"大阪明後日傘いる？", 2, true}, {"大阪今日傘いる？", 0, true}, {"大阪、本日傘いる？", 0, true}, {"大阪、あす傘いる？", 1, true},
+		{"大阪明日傘いる？", 1, true}, {"大阪明後日傘いる？", 2, true}, {"大阪今日傘いる？", 0, true}, {"大阪、本日傘いる？", 0, true}, {"大阪、あす傘いる？", 1, true}, {"ちば、かさいる？", 0, true}, {"Tokyo umbrella", 0, true}, {"Tokyo kasa", 0, true},
 		{"大阪明日日傘いる？", 1, false}, {"大阪、日傘いる？", 0, false},
 	} {
 		t.Run(tc.text, func(t *testing.T) {

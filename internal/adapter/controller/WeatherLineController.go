@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -204,14 +205,15 @@ func isGroupSource(source webhook.SourceInterface) bool {
 }
 
 func hasGroupWeatherIntent(message string) bool {
-	intentText := removeNonDatePhrases(message)
-	for _, phrase := range []string{"天気", "てんき", "傘", "予報", "気温", "雨", "雪", "晴れ", "降水", "今日", "明日", "あした", "明後日", "あさって", "日後"} {
-		if strings.Contains(intentText, phrase) {
-			return true
-		}
-	}
-	return false
+	intentText := normalizeDayEnglish(removeNonDatePhrases(message))
+	return groupIntentPattern.MatchString(intentText) || asuPattern.MatchString(intentText)
 }
+
+// groupIntentPattern は、グループで天気を聞いているとみなす語。「きょうだい」や「training」は含めない
+var groupIntentPattern = regexp.MustCompile(`天気|てんき|傘|予報|よほう|気温|雨|雪|晴れ|降水|今日|きょう(?:[のはも、 ]|$)|本日|明日|あした|明後日|あさって|日後|日先|\b(?:weather|forecast|umbrella|rain|tenki|today|tomorrow)\b`)
+
+var umbrellaReadingPattern = regexp.MustCompile(`かさ(?:は|が)?(?:いる|要る|いります|必要|ひつよう)`)
+var umbrellaEnglishPattern = regexp.MustCompile(`\b(?:umbrella|kasa)\b`)
 
 func logReply(kind string, ok bool, delivery *webhook.DeliveryContext) {
 	log.Printf("LINE reply: kind=%s ok=%t redelivery=%t", kind, ok, delivery != nil && delivery.IsRedelivery)
@@ -228,7 +230,7 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 	}
 	input.Day = day
 	intentText := removeNonDatePhrases(message)
-	input.Umbrella = strings.Contains(intentText, "傘")
+	input.Umbrella = strings.Contains(intentText, "傘") || umbrellaReadingPattern.MatchString(intentText) || umbrellaEnglishPattern.MatchString(normalizeDayEnglish(intentText))
 	kind := "now"
 	if input.Day == 1 {
 		kind = "tomorrow"

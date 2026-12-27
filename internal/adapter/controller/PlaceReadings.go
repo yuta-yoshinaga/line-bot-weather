@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -23,15 +24,24 @@ var placeReadingAliases = map[string][]string{
 }
 
 // ambiguousKanaReadings は、普通の言葉と重なる読み。後ろに県や市、天気が続くときか、読みだけの文のときに地名とする
-var ambiguousKanaReadings = map[string]bool{"あきた": true, "さが": true, "しが": true, "みえ": true, "ちば": true, "ぎふ": true, "おおいた": true, "さかい": true, "こうち": true, "なら": true}
+var ambiguousKanaReadings = map[string]bool{"あきた": true, "さが": true, "しが": true, "みえ": true, "ちば": true, "ぎふ": true, "おおいた": true, "さかい": true, "こうち": true, "なら": true, "みと": true, "なは": true}
+var allowedReadingRemainder = regexp.MustCompile(`^(?:(?:[、。,.「」()!?\s]+)|(?:明々後日|明明後日|明後日|あさって|しあさって|明日|あした|あす|今日|きょう|本日|[0-9０-９一二三四五六七八九十百千]+[ 　]*日(?:後|先))|来週|再来週|今週|週末|土日|[月火水木金土日]曜|天気|てんき|お天気|予報|よほう|気温|雨|あめ|雪|ゆき|晴れ|はれ|降る|ふる|降水確率|寒い|さむい|暑い|あつい|何度|傘(?:は|が|を|って)?(?:いる|要る|いります|必要|ひつよう)?|かさ(?:は|が|を|って)?(?:いる|要る|いります|必要|ひつよう)?|どう|教えて|おしえて|知りたい|です|ですか|ください|の|は|が|に|で|も|を|って)*$`)
+var romajiAllowedWord = map[string]bool{"weather": true, "forecast": true, "in": true, "at": true, "for": true, "the": true, "is": true, "it": true, "what": true, "how": true, "today": true, "tomorrow": true, "day": true, "after": true, "umbrella": true, "rain": true, "tenki": true, "no": true, "wa": true, "ashita": true, "kyou": true, "asatte": true, "kasa": true, "ken": true, "shi": true, "city": true, "prefecture": true}
+var urlPattern = regexp.MustCompile(`https?://\S+`)
+var romajiWordsPattern = regexp.MustCompile(`[a-z]+`)
+var dayAtEndPattern = regexp.MustCompile(sharedDayWordsPattern.String() + `$`)
 
 const readingPunctuation = "、。,.「」()!?"
 
 // findPlaceWithReadings は、漢字で見つからないときだけ、かなとローマ字で地名を探す。
 func findPlaceWithReadings(text string) (place, bool) {
+	readingText := normalizeKyotoDay(text)
 	if found, ok := findPlace(text); ok {
 		return found, true
 	}
+	text = readingText
+	text = urlPattern.ReplaceAllString(text, " ")
+	text = strings.NewReplacer("ō", "o", "ū", "u").Replace(text)
 	return searchPlaces(normalizePlaceReading(text), indexReading)
 }
 
@@ -44,7 +54,8 @@ func indexReading(text string, candidate place) (int, int) {
 		}
 		for _, form := range append([]string{reading.kana, reading.romaji}, placeReadingAliases[reading.word]...) {
 			matches := romajiMatches
-			if form == reading.kana {
+			isKana := form == reading.kana
+			if isKana {
 				matches = kanaMatches
 			}
 			for from := 0; ; {
@@ -54,7 +65,7 @@ func indexReading(text string, candidate place) (int, int) {
 				}
 				at += from
 				from = at + len(form)
-				if matches(text, at, form) {
+				if matches(text, at, form) && (isKana || (reading.word != "松山" || !strings.HasSuffix(text[:at], "higashi ") && !strings.HasSuffix(text[:at], "higashi-")) && (!restrictedRomajiReading(form) || romajiContextAllowed(text, at, len(form)))) {
 					if first < 0 || at < first || at == first && len(form) > length {
 						first, length = at, len(form)
 					}
@@ -64,6 +75,24 @@ func indexReading(text string, candidate place) (int, int) {
 		}
 	}
 	return first, length
+}
+
+func restrictedRomajiReading(form string) bool {
+	switch form {
+	case "mie", "nara", "saga", "mito", "sakai", "naha":
+		return true
+	}
+	return false
+}
+
+func romajiContextAllowed(text string, at, length int) bool {
+	before, after := text[:at], text[at+length:]
+	for _, word := range romajiWordsPattern.FindAllString(before+" "+after, -1) {
+		if !romajiAllowedWord[word] {
+			return false
+		}
+	}
+	return true
 }
 
 // normalizePlaceReading は、全角の英字と記号を半角に、カタカナをひらがなに、大文字を小文字にそろえる。
@@ -98,6 +127,12 @@ func kanaMatches(text string, at int, form string) bool {
 	if ambiguousKanaReadings[form] {
 		return ambiguousKanaMatches(before, after, form)
 	}
+	if strings.HasPrefix(after, "町") || strings.HasPrefix(after, "ちょう") {
+		return false
+	}
+	if allowedReadingRemainder.MatchString(after) {
+		return true
+	}
 	if kanaEnds(after) {
 		return true
 	}
@@ -110,8 +145,17 @@ func kanaMatches(text string, at int, form string) bool {
 }
 
 func ambiguousKanaMatches(before, after, form string) bool {
+	if strings.HasPrefix(after, "町") || strings.HasPrefix(after, "ちょう") {
+		return false
+	}
 	if strings.TrimFunc(before+after, isReadingSeparator) == "" {
 		return true
+	}
+	if strings.HasPrefix(after, "市場") {
+		return false
+	}
+	if form == "なら" && dayAtEndPattern.MatchString(before) {
+		return false
 	}
 	for _, prefix := range []string{"県", "市", "の天気", "のてんき"} {
 		if strings.HasPrefix(after, prefix) {
@@ -123,19 +167,29 @@ func ambiguousKanaMatches(before, after, form string) bool {
 	}
 	// 「さがし物」「ならし運転」を市と読まない
 	rest, ok := strings.CutPrefix(after, "し")
-	return ok && form != "さが" && form != "なら" && kanaEnds(rest)
+	if ok && form != "さが" && form != "なら" && kanaEnds(rest) {
+		return true
+	}
+	left, right := strings.TrimSpace(before), strings.TrimSpace(after)
+	if left != "" && !strings.HasSuffix(left, "の") && !sharedDayWordsPattern.MatchString(left) && !strings.HasSuffix(left, "、") {
+		return false
+	}
+	return allowedReadingRemainder.MatchString(left) && allowedReadingRemainder.MatchString(right)
 }
 
 // kanaStarts は、かなの地名が始まってよい位置かを、その前の文から決める。
 func kanaStarts(before string) bool {
 	last, _ := utf8.DecodeLastRuneInString(before)
-	return before == "" || last == 'の' || last == 'は' || isReadingSeparator(last)
+	if before == "" || last == 'の' || isReadingSeparator(last) {
+		return true
+	}
+	return dayAtEndPattern.MatchString(before)
 }
 
 // kanaEnds は、かなの地名が終わってよい位置かを、その後ろの文から決める。
 func kanaEnds(after string) bool {
 	next, _ := utf8.DecodeRuneInString(after)
-	return after == "" || strings.HasPrefix(after, "って") || strings.ContainsRune("のはにでも", next) || isReadingSeparator(next) || unicode.Is(unicode.Han, next)
+	return after == "" || strings.HasPrefix(after, "って") || strings.HasPrefix(after, "から") || strings.HasPrefix(after, "まで") || strings.ContainsRune("のはにでもがへだ", next) || isReadingSeparator(next) || unicode.Is(unicode.Han, next)
 }
 
 func isReadingSeparator(r rune) bool {

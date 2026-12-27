@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
 )
 
 func TestPlaceReadingsCoverPlaceTables(t *testing.T) {
@@ -34,12 +36,13 @@ func TestFindPlaceByReading(t *testing.T) {
 	}
 	for _, tc := range []struct{ text, word string }{
 		{"おおさかの天気", "大阪"}, {"明日のおおさか", "大阪"}, {"オオサカ、傘いる？", "大阪"}, {"とうきょうは？", "東京"}, {"Tokyo", "東京"}, {"weather in Osaka", "大阪"}, {"ＯＳＡＫＡ", "大阪"}, {"Yokohama tomorrow", "横浜"}, {"きょうとの天気", "京都"}, {"ならけん", "奈良"}, {"ならの天気", "奈良"}, {"なら", "奈良"},
+		{"きょうと明日のおおさか", "大阪"}, {"明日のちば", "千葉"}, {"ちば、傘いる？", "千葉"}, {"ちば、かさいる？", "千葉"}, {"ちば天気", "千葉"}, {"ちば 天気", "千葉"}, {"ちばは？", "千葉"}, {"ちばの明日の天気", "千葉"}, {"明日のこうち", "高知"}, {"おおいた、傘いる？", "大分"}, {"明日おおさか", "大阪"}, {"あしたおおさか", "大阪"}, {"今日とうきょう雨？", "東京"}, {"おおさかてんき", "大阪"}, {"おおさかあした", "大阪"}, {"おおさかが雨", "大阪"}, {"おおさかへ行く", "大阪"}, {"みとの天気", "水戸"}, {"なはの天気", "那覇"}, {"明日のみと", "水戸"}, {"Osaka weather tomorrow", "大阪"}, {"Osaka day after tomorrow", "大阪"}, {"Tokyo umbrella", "東京"}, {"weather in Nara", "奈良"}, {"Nara tomorrow", "奈良"}, {"Tōkyō", "東京"},
 	} {
 		got, ok := findPlaceWithReadings(tc.text)
 		require.True(t, ok, tc.text)
 		assert.Equal(t, tc.word, got.word)
 	}
-	for _, text := range []string{"雨なら傘いる？", "なら、行こう", "それなら明日", "もう飽きたあきた", "何かさがす", "山がみえる", "こうちゃ飲む", "しがない", "さかいめ", "おおいたずら", "premier", "sagami", "naranja", "osakan", "とうきょうそう"} {
+	for _, text := range []string{"雨なら傘いる？", "なら、行こう", "それなら明日", "もう飽きたあきた", "何かさがす", "山がみえる", "こうちゃ飲む", "しがない", "さかいめ", "おおいたずら", "premier", "sagami", "naranja", "osakan", "とうきょうそう", "現金のみとのことです", "本人のみと書いてある", "のみともと明日飲む", "のみとも明日飲む", "きみのなは", "はなは咲いた？", "おはなは明日届く", "はとやま元首相", "きょうと明日の天気は？", "雨はきょうと明日だけ", "雨なら傘いる？", "明日なら傘いる？", "みえますか", "あきたよ", "あきたから", "なら市場に行く", "はままつ町", "the saga continues", "ame nara kasa iru?", "mie goreng", "Higashi Matsuyama", "https://tokyo.example.com"} {
 		got, ok := findPlaceWithReadings(text)
 		assert.False(t, ok, text+" got="+func() string {
 			if ok {
@@ -62,6 +65,32 @@ func TestFindPlaceByReading(t *testing.T) {
 	day, supported := findDay("きょうとの天気")
 	require.True(t, supported)
 	assert.Equal(t, 0, day)
+}
+
+func TestRequestedPlaceReadingContext(t *testing.T) {
+	for _, tc := range []struct {
+		text, word string
+		day        int
+		umbrella   bool
+	}{
+		{"明日のちば", "千葉", 1, false}, {"ちば、傘いる？", "千葉", 0, true}, {"ちば、かさいる？", "千葉", 0, true},
+		{"ちば天気", "千葉", 0, false}, {"ちば 天気", "千葉", 0, false}, {"ちばは？", "千葉", 0, false}, {"ちばの明日の天気", "千葉", 1, false},
+		{"明日のこうち", "高知", 1, false}, {"おおいた、傘いる？", "大分", 0, true}, {"明日おおさか", "大阪", 1, false}, {"あしたおおさか", "大阪", 1, false},
+		{"今日とうきょう雨？", "東京", 0, false}, {"おおさかあした", "大阪", 1, false}, {"おおさかが雨", "大阪", 0, false}, {"おおさかへ行く", "大阪", 0, false},
+		{"みとの天気", "水戸", 0, false}, {"なはの天気", "那覇", 0, false}, {"明日のみと", "水戸", 1, false},
+		{"Osaka weather tomorrow", "大阪", 1, false}, {"Osaka day after tomorrow", "大阪", 2, false}, {"Tokyo umbrella", "東京", 0, true}, {"weather in Nara", "奈良", 0, false}, {"Nara tomorrow", "奈良", 1, false}, {"Tōkyō", "東京", 0, false},
+		{"asatte Osaka", "大阪", 2, false}, {"ＯＳＡＫＡ　ｔｏｍｏｒｒｏｗ", "大阪", 1, false}, {"Osaka kasaneru", "大阪", 0, false},
+		{"おおさかから", "大阪", 0, false}, {"おおさかまで", "大阪", 0, false}, {"おおさかだ", "大阪", 0, false},
+	} {
+		got, ok := findPlaceWithReadings(tc.text)
+		require.True(t, ok, tc.text)
+		assert.Equal(t, tc.word, got.word, tc.text)
+		input := new(usecase.WeatherInput)
+		_, weather, _ := weatherLineReply(tc.text, true, input)
+		assert.True(t, weather, tc.text)
+		assert.Equal(t, tc.day, input.Day, tc.text)
+		assert.Equal(t, tc.umbrella, input.Umbrella, tc.text)
+	}
 }
 
 func TestPlaceReadingAliases(t *testing.T) {
