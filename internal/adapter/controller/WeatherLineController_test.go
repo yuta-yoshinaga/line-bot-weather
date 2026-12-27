@@ -179,6 +179,40 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		assert.Equal(t, "東京の天気", r[0].text)
 		m.AssertExpectations(t)
 	})
+	t.Run("tomorrow and umbrella intent", func(t *testing.T) {
+		for _, tc := range []struct {
+			text string
+			want usecase.WeatherInput
+			call bool
+		}{
+			{"明日の大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true}, true},
+			{"大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Umbrella: true}, true},
+			{"明日の大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true, Umbrella: true}, true},
+			{"あしたの横浜", usecase.WeatherInput{Name: "横浜市", Lat: "35.45", Lon: "139.64", Appid: "appid-value", Tomorrow: true}, true},
+			{"明後日の大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
+		} {
+			reset()
+			m := mockusecase.NewWeatherInteractorMock()
+			if tc.call {
+				m.On("GetCurrentWeather", mock.Anything).Return("reply").Once()
+			}
+			assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("intent-token", "user", tc.text)), true).Code)
+			if tc.call {
+				m.AssertCalled(t, "GetCurrentWeather", &tc.want)
+				assert.Equal(t, "reply", getRecords()[0].text)
+			} else {
+				m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+				records := getRecords()
+				require.Len(t, records, 1)
+				if strings.Contains(tc.text, "明後日") {
+					assert.Equal(t, "お知らせできるのは、今と明日の天気です。", records[0].text)
+				} else {
+					assert.Equal(t, weatherLineUsageGuidance, records[0].text)
+				}
+			}
+			m.AssertExpectations(t)
+		}
+	})
 	t.Run("ignored events", func(t *testing.T) {
 		for _, event := range []string{textEvent(strings.Repeat("0", 32), "u", "x"), locationEvent(strings.Repeat("0", 32), "u", "t", "a", 1, 2), `{"type":"follow","replyToken":"follow-token","source":{"type":"user","userId":"u"},"timestamp":0}`, `{"type":"message","replyToken":"sticker-token","source":{"type":"user","userId":"u"},"timestamp":0,"message":{"type":"sticker","id":"3","packageId":"1","stickerId":"1"}}`} {
 			reset()

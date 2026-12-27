@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/line/line-bot-sdk-go/v8/linebot/messaging_api"
@@ -104,7 +105,13 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		}
 		reply := weatherLineUsageGuidance
 		if found {
-			reply = weatherController.interactor.GetCurrentWeather(input)
+			if strings.Contains(message.Text, "明後日") || strings.Contains(message.Text, "あさって") {
+				reply = "お知らせできるのは、今と明日の天気です。"
+			} else {
+				input.Tomorrow = strings.Contains(message.Text, "明日") || strings.Contains(message.Text, "あした")
+				input.Umbrella = strings.Contains(message.Text, "傘")
+				reply = weatherController.interactor.GetCurrentWeather(input)
+			}
 		}
 		replyText(bot, messageEvent.ReplyToken, reply)
 	case webhook.LocationMessageContent:
