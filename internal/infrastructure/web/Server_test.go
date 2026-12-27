@@ -23,7 +23,13 @@ func TestServeWaitsForRequestsAndWait(t *testing.T) {
 		done <- Serve(ctx, listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { close(started); <-release }), func(context.Context) error { close(waitCalled); return nil })
 	}()
 	response := make(chan error, 1)
-	go func() { _, err := http.Get("http://" + listener.Addr().String()); response <- err }()
+	go func() {
+		resp, err := http.Get("http://" + listener.Addr().String())
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		response <- err
+	}()
 	<-started
 	cancel()
 	select {
@@ -53,7 +59,7 @@ func TestServePassesBoundedDeadlineToWait(t *testing.T) {
 	go func() {
 		done <- Serve(ctx, listener, http.NotFoundHandler(), func(waitCtx context.Context) error {
 			deadline, ok := waitCtx.Deadline()
-			require.True(t, ok)
+			assert.True(t, ok)
 			called <- time.Until(deadline)
 			return nil
 		})

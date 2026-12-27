@@ -50,6 +50,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 PY
+go build -tags netgo -ldflags '-s -w' -o "$tmp/app" ./cmd/server
 # 2 つの番号を同時に確保してから放し、同じ番号にならないようにする
 read -r api_port app_port < <(python3 -c '
 import socket
@@ -57,7 +58,6 @@ s = [socket.socket() for _ in range(2)]
 for x in s: x.bind(("127.0.0.1", 0))
 print(*[x.getsockname()[1] for x in s])')
 
-go build -tags netgo -ldflags '-s -w' -o "$tmp/app" ./cmd/server
 python3 "$tmp/api.py" "$api_port" "$tmp/forecast-down" &
 api_pid=$!
 wait_for "http://127.0.0.1:$api_port/"

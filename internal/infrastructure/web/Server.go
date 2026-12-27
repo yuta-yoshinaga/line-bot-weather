@@ -19,7 +19,7 @@ func Serve(ctx context.Context, listener net.Listener, handler http.Handler, wai
 		ReadTimeout:       10 * time.Second,
 		// GET / は 5 秒までの API 呼び出しを 2 回する。
 		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		IdleTimeout:  120 * time.Second,
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
