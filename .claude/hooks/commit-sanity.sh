@@ -27,7 +27,12 @@
 # its stopReason is documented as "Not shown to Claude" -- so the agent is
 # stopped without ever learning why, and the Stop hook does not run either.
 set -uo pipefail
+launch_dir=$PWD
+hook_dir=${BASH_SOURCE[0]%/*}
+hook_dir=$(cd "$hook_dir" && pwd)
+source "$hook_dir/lib/commit_target.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
+session_root=$PWD
 
 payload=$(cat)
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // ""')
@@ -146,12 +151,14 @@ if [ "$unsafe_commit_args" -eq 1 ]; then
   exit 0
 fi
 
-# The checks below read this repository's index, so they apply only to a plain
-# leading `git commit`. Decide this without python3 so they never depend on it.
-case "$cmd" in
-  git\ commit*) ;;
-  *) echo '{}'; exit 0 ;;
-esac
+resolve_commit_target "$cmd" "$launch_dir" "$session_root"
+target_status=$?
+if [ "$target_status" -eq 2 ]; then
+  jq -nc --arg reason "$COMMIT_TARGET_ERROR" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'
+  exit 0
+fi
+if [ "$target_status" -ne 0 ]; then echo '{}'; exit 0; fi
+cd "$COMMIT_TARGET" || { echo '{}'; exit 0; }
 
 # `--amend` legitimately stages nothing when only the message is being rewritten,
 # and `--allow-empty` is an explicit request for the thing this guard blocks.

@@ -32,6 +32,9 @@ golangci-lint run ./...
 
 # Hook self-tests
 for t in .claude/hooks/*.test.sh .agents/hooks/*.test.sh; do bash "$t" || echo "FAIL $t"; done
+
+# Every local check at once, as `dele-receipt` runs it for delegated work
+.claude/receipt-check.sh
 ```
 
 ## Environment Variables
@@ -86,7 +89,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 | `proc-kill-guard` | Rejects self-killing process-pattern commands such as `pkill -f` |
 | `unquoted-heredoc-backtick-guard` | Rejects backticks inside unquoted heredoc bodies |
 
-Always run `git commit` standalone — **never** chain it with `git add` using `&&`. The empty-index, conflict-marker, format, lint, and test checks run only for commands starting with `git commit`, and they read the index before execution.
+Always run `git commit` standalone — **never** chain it with `git add` using `&&`. The empty-index, conflict-marker, format, lint, and test checks run only for commands starting with `git commit`, and they read the index before execution. `git -C <worktree> commit` receives the same checks; write the path literally instead of using a variable.
 
 ## Git
 

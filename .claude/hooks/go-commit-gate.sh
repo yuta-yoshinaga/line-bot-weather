@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash): run Go lint and tests for commits that stage Go source.
 set -uo pipefail
+launch_dir=$PWD
+hook_dir=${BASH_SOURCE[0]%/*}
+hook_dir=$(cd "$hook_dir" && pwd)
+source "$hook_dir/lib/commit_target.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
+session_root=$PWD
 
 payload=$(cat)
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // ""')
-case "$cmd" in
-  git\ commit*) ;;
-  *) echo '{}'; exit 0 ;;
-esac
+resolve_commit_target "$cmd" "$launch_dir" "$session_root"
+target_status=$?
+if [ "$target_status" -eq 2 ]; then
+  jq -nc --arg reason "$COMMIT_TARGET_ERROR" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'
+  exit 0
+fi
+if [ "$target_status" -ne 0 ]; then echo '{}'; exit 0; fi
+cd "$COMMIT_TARGET" || { echo '{}'; exit 0; }
 
 if ! git diff --cached --name-only | grep -qE '(^|/)([^/]+\.go|go\.mod|go\.sum|\.golangci\.yml)$'; then
   echo '{}'
