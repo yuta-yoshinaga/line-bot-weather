@@ -43,7 +43,7 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 	if output.Forecast == nil || len(output.Forecast.List) == 0 {
 		if output.Umbrella {
 			if currentlyRaining {
-				return currentText + "\n傘を持っていくのがおすすめです。"
+				return currentText + "\n" + umbrellaAdvice(100)
 			}
 			return currentText + "\n予報を取得できなかったため、傘が必要かはわかりません。"
 		}
@@ -58,11 +58,11 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 		minTemp = min(minTemp, entry.Main.Temp)
 		maxPop = max(maxPop, entry.Pop)
 	}
-	result := currentText + "\nこれから24時間の最高気温は" + formatTemp(maxTemp) + "°、最低気温は" + formatTemp(minTemp) + "°、降水確率は最大" + strconv.Itoa(int(math.Round(maxPop*100))) + "%です。"
+	result := currentText + "\n" + forecastSummary("これから24時間の", maxTemp, minTemp, maxPop)
 	if output.Umbrella {
-		advice := umbrellaAdvice(int(math.Round(maxPop * 100)))
+		advice := umbrellaAdvice(roundedPop(maxPop))
 		if currentlyRaining {
-			advice = "傘を持っていくのがおすすめです。"
+			advice = umbrellaAdvice(100)
 		}
 		result += "\n" + advice
 	}
@@ -93,13 +93,24 @@ func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.W
 	if daytime != nil {
 		text += "昼の天気は" + daytime.Weather[0].Description + "、"
 	}
-	text += "最高気温は" + formatTemp(maxTemp) + "°、最低気温は" + formatTemp(minTemp) + "°、降水確率は最大" + strconv.Itoa(int(math.Round(maxPop*100))) + "%です。"
+	text += forecastSummary("", maxTemp, minTemp, maxPop)
 	if output.Umbrella {
-		text += "\n" + umbrellaAdvice(int(math.Round(maxPop*100)))
+		text += "\n" + umbrellaAdvice(roundedPop(maxPop))
 	}
 	return text
 }
 
+// forecastSummary は予報期間の最高気温、最低気温、最大降水確率を文にする。
+func forecastSummary(period string, maxTemp, minTemp, maxPop float64) string {
+	return period + "最高気温は" + formatTemp(maxTemp) + "°、最低気温は" + formatTemp(minTemp) + "°、降水確率は最大" + strconv.Itoa(roundedPop(maxPop)) + "%です。"
+}
+
+// roundedPop は降水確率を整数のパーセントに丸める。
+func roundedPop(pop float64) int {
+	return int(math.Round(pop * 100))
+}
+
+// umbrellaAdvice は降水確率に応じた傘の案内文を返す。
 func umbrellaAdvice(pop int) string {
 	if pop >= 50 {
 		return "傘を持っていくのがおすすめです。"

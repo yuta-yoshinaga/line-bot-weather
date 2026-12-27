@@ -1,6 +1,7 @@
 package presenter
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -109,4 +110,42 @@ func TestWeatherPresenter_TomorrowAndUmbrella(t *testing.T) {
 	current.Tomorrow = true
 	current.Forecast = &domain.Forecast{List: []domain.ForecastEntry{{Dt: time.Date(2025, 1, 2, 9, 0, 0, 0, time.FixedZone("JST", 9*60*60)).Unix(), Weather: []domain.Weather{{Description: "朝"}}, Main: domain.ForecastMain{Temp: 4}}, {Dt: time.Date(2025, 1, 2, 12, 0, 0, 0, time.FixedZone("JST", 9*60*60)).Unix(), Weather: []domain.Weather{{Description: "昼"}}, Main: domain.ForecastMain{Temp: 7}}}}
 	assert.Contains(t, NewWeatherPresenter().GetWeatherText(current), "昼の天気は昼、最高気温は7°、最低気温は4°")
+}
+
+func TestWeatherPresenter_CurrentUmbrellaForecast(t *testing.T) {
+	for _, tc := range []struct {
+		pop  float64
+		want string
+	}{{.29, "傘はなくても大丈夫そうです。"}, {.30, "折りたたみ傘があると安心です。"}, {.49, "折りたたみ傘があると安心です。"}, {.50, "傘を持っていくのがおすすめです。"}} {
+		t.Run(strconv.FormatFloat(tc.pop, 'f', 2, 64), func(t *testing.T) {
+			out := &usecasepresenter.WeatherOutput{Umbrella: true, Weather: &domain.CurrentWeather{Name: "大阪", Weather: []domain.Weather{{ID: 800, Description: "晴れ"}}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: tc.pop}}}}
+			assert.Contains(t, NewWeatherPresenter().GetWeatherText(out), "\n"+tc.want)
+		})
+	}
+	for _, id := range []int{199, 200, 699, 700} {
+		t.Run(strconv.Itoa(id), func(t *testing.T) {
+			out := &usecasepresenter.WeatherOutput{Umbrella: true, Weather: &domain.CurrentWeather{Name: "大阪", Weather: []domain.Weather{{ID: id, Description: "天気"}}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: 0}}}}
+			got := NewWeatherPresenter().GetWeatherText(out)
+			wantAdvice := "傘はなくても大丈夫そうです。"
+			if id >= 200 && id <= 699 {
+				wantAdvice = "傘を持っていくのがおすすめです。"
+			}
+			assert.Contains(t, got, "\n"+wantAdvice)
+		})
+	}
+	t.Run("currently raining with zero forecast probability", func(t *testing.T) {
+		out := &usecasepresenter.WeatherOutput{Umbrella: true, Weather: &domain.CurrentWeather{Name: "大阪", Weather: []domain.Weather{{ID: 500, Description: "雨"}}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: 0}}}}
+		assert.Contains(t, NewWeatherPresenter().GetWeatherText(out), "\n傘を持っていくのがおすすめです。")
+	})
+	t.Run("tomorrow uses forecast weather only", func(t *testing.T) {
+		out := &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Weather: &domain.CurrentWeather{Weather: []domain.Weather{{Description: "雨"}}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: 0, Weather: []domain.Weather{{Description: "晴れ"}}}}}}
+		assert.Equal(t, "明日の大阪の昼の天気は晴れ、最高気温は0°、最低気温は0°、降水確率は最大0%です。", NewWeatherPresenter().GetWeatherText(out))
+	})
+	noWeather := &usecasepresenter.WeatherOutput{Umbrella: true, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: .8}}}}
+	assert.Equal(t, weatherUnavailableText, NewWeatherPresenter().GetWeatherText(noWeather))
+
+	noAdvice := &usecasepresenter.WeatherOutput{Weather: &domain.CurrentWeather{Name: "大阪", Weather: []domain.Weather{{ID: 800, Description: "晴れ"}}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: .8}}}}
+	assert.NotContains(t, NewWeatherPresenter().GetWeatherText(noAdvice), "傘")
+	tomorrow := &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Umbrella: true, Weather: &domain.CurrentWeather{Weather: []domain.Weather{{Description: "雨"}}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: 0, Weather: []domain.Weather{{Description: "晴れ"}}}}}}
+	assert.NotContains(t, NewWeatherPresenter().GetWeatherText(tomorrow), "おすすめ")
 }

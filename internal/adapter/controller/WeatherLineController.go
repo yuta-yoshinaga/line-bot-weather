@@ -17,6 +17,7 @@ import (
 )
 
 const weatherLineUsageGuidance = "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。"
+const weatherLineUnsupportedDate = "お知らせできるのは、今と明日の天気です。"
 const weatherLineHTTPTimeout = 10 * time.Second
 
 // WeatherLineController LINE天気情報取得コントローラ
@@ -103,15 +104,9 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 			input.Lat = selectedPlace.lat
 			input.Lon = selectedPlace.lon
 		}
-		reply := weatherLineUsageGuidance
-		if found {
-			if strings.Contains(message.Text, "明後日") || strings.Contains(message.Text, "あさって") {
-				reply = "お知らせできるのは、今と明日の天気です。"
-			} else {
-				input.Tomorrow = strings.Contains(message.Text, "明日") || strings.Contains(message.Text, "あした")
-				input.Umbrella = strings.Contains(message.Text, "傘")
-				reply = weatherController.interactor.GetCurrentWeather(input)
-			}
+		reply, shouldGetWeather := weatherLineReply(message.Text, found, input)
+		if shouldGetWeather {
+			reply = weatherController.interactor.GetCurrentWeather(input)
 		}
 		replyText(bot, messageEvent.ReplyToken, reply)
 	case webhook.LocationMessageContent:
@@ -123,6 +118,19 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
 		replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetCurrentWeather(input))
 	}
+}
+
+// weatherLineReply は受信文から天気取得の要否と固定返信を決める。
+func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (string, bool) {
+	if !found {
+		return weatherLineUsageGuidance, false
+	}
+	if strings.Contains(message, "明後日") || strings.Contains(message, "あさって") {
+		return weatherLineUnsupportedDate, false
+	}
+	input.Tomorrow = strings.Contains(message, "明日") || strings.Contains(message, "あした")
+	input.Umbrella = strings.Contains(message, "傘")
+	return "", true
 }
 
 // replyText は、テキストを返信する

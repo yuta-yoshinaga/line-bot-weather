@@ -112,6 +112,41 @@ func TestWeatherInteractor_TomorrowFiltersJSTDate(t *testing.T) {
 	}
 }
 
+func TestWeatherInteractor_TomorrowMissingForecast(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		forecast *domain.Forecast
+	}{
+		{"nil forecast", nil},
+		{"no tomorrow entries", &domain.Forecast{List: []domain.ForecastEntry{{Dt: time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC).Unix()}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := NewOpenWeatherMapRepositoryMock()
+			repo.On("GetForecast", "appid=key&lang=ja&units=metric&cnt=16").Return(tc.forecast).Once()
+			pre := usecasepresenter.NewWeatherPresenterMock()
+			pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Umbrella: true}).Return("unavailable").Once()
+			interactor := NewWeatherInteractor(repo, pre)
+			interactor.now = func() time.Time { return time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC) }
+			assert.Equal(t, "unavailable", interactor.GetCurrentWeather(&WeatherInput{Appid: "key", Name: "大阪", Tomorrow: true, Umbrella: true}))
+			repo.AssertExpectations(t)
+			pre.AssertExpectations(t)
+		})
+	}
+}
+
+func TestWeatherInteractor_TomorrowPassesUmbrella(t *testing.T) {
+	forecast := &domain.Forecast{List: []domain.ForecastEntry{{Dt: time.Date(2025, 2, 11, 12, 0, 0, 0, jst).Unix()}}}
+	repo := NewOpenWeatherMapRepositoryMock()
+	repo.On("GetForecast", "appid=key&lang=ja&units=metric&cnt=16").Return(forecast).Once()
+	pre := usecasepresenter.NewWeatherPresenterMock()
+	pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Umbrella: true, Forecast: forecast}).Return("tomorrow with umbrella").Once()
+	interactor := NewWeatherInteractor(repo, pre)
+	interactor.now = func() time.Time { return time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC) }
+	assert.Equal(t, "tomorrow with umbrella", interactor.GetCurrentWeather(&WeatherInput{Appid: "key", Name: "大阪", Tomorrow: true, Umbrella: true}))
+	repo.AssertExpectations(t)
+	pre.AssertExpectations(t)
+}
+
 func TestWeatherInteractor_UsesNameAndCoordinates(t *testing.T) {
 	weather := &domain.CurrentWeather{Name: "API name", Weather: []domain.Weather{{Description: "晴れ"}}}
 	repo := NewOpenWeatherMapRepositoryMock()
