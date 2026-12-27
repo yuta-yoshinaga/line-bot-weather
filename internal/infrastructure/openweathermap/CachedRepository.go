@@ -91,7 +91,7 @@ func (r *CachedRepository) GetCurrentWeather(lat, lon string) *domain.CurrentWea
 // GetForecast 天気予報を取得する
 func (r *CachedRepository) GetForecast(lat, lon string, count int) *domain.Forecast {
 	lat, lon = roundedCoordinate(lat), roundedCoordinate(lon)
-	value := r.get(cacheKey{kind: "forecast", lat: lat, lon: lon, count: count}, func() any { return r.next.GetForecast(lat, lon, count) }, func(v any) bool { f, ok := v.(*domain.Forecast); return ok && f != nil })
+	value := r.get(cacheKey{kind: "forecast", lat: lat, lon: lon, count: count}, func() any { return r.next.GetForecast(lat, lon, count) }, func(v any) bool { f, ok := v.(*domain.Forecast); return ok && f != nil && len(f.List) > 0 })
 	f, _ := value.(*domain.Forecast)
 	return f
 }

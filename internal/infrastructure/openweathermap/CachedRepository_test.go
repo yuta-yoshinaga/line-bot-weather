@@ -1,6 +1,7 @@
 package openweathermap
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -54,14 +55,49 @@ func TestCachedRepositoryTTLAndRoundedCoordinates(t *testing.T) {
 	assert.Equal(t, 2, stub.currentCalls)
 }
 
-func TestCachedRepositorySeparatesKeysAndDoesNotCacheFailures(t *testing.T) {
-	stub := &cachedRepoStub{}
+// placeStub は受け取った場所と件数がわかる値を返す。
+type placeStub struct{ calls int }
+
+func (s *placeStub) GetCurrentWeather(lat, lon string) *domain.CurrentWeather {
+	s.calls++
+	return &domain.CurrentWeather{Name: lat + "," + lon, Weather: []domain.Weather{{ID: 800}}}
+}
+
+func (s *placeStub) GetForecast(lat, lon string, count int) *domain.Forecast {
+	s.calls++
+	return &domain.Forecast{List: []domain.ForecastEntry{{Weather: []domain.Weather{{Description: fmt.Sprintf("%s,%s,%d", lat, lon, count)}}}}}
+}
+
+func TestCachedRepositorySeparatesKeys(t *testing.T) {
+	stub := &placeStub{}
 	repo := NewCachedRepository(stub)
-	repo.GetCurrentWeather("1", "2")
-	repo.GetCurrentWeather("1", "3")
-	repo.GetForecast("1", "2", 1)
-	repo.GetForecast("1", "2", 2)
-	assert.True(t, stub.currentCalls == 2 && stub.forecastCalls == 2)
+	places := [][2]string{{"1.00", "2.00"}, {"3.00", "2.00"}, {"1.00", "4.00"}}
+	// 2 周目はすべて使い回しになり、それぞれの場所の値が返る。
+	for range 2 {
+		for _, place := range places {
+			assert.Equal(t, place[0]+","+place[1], repo.GetCurrentWeather(place[0], place[1]).Name)
+			for _, count := range []int{8, 16} {
+				want := fmt.Sprintf("%s,%s,%d", place[0], place[1], count)
+				assert.Equal(t, want, repo.GetForecast(place[0], place[1], count).List[0].Weather[0].Description)
+			}
+		}
+		assert.Equal(t, 9, stub.calls)
+	}
+}
+
+func TestCachedRepositoryDoesNotCacheEmptyForecast(t *testing.T) {
+	stub := &emptyForecastStub{}
+	repo := NewCachedRepository(stub)
+	repo.GetForecast("1", "2", 8)
+	repo.GetForecast("1", "2", 8)
+	assert.Equal(t, 2, stub.calls)
+}
+
+type emptyForecastStub struct{ placeStub }
+
+func (s *emptyForecastStub) GetForecast(_, _ string, _ int) *domain.Forecast {
+	s.calls++
+	return &domain.Forecast{}
 }
 
 func TestCachedRepositoryDoesNotCacheNilOrEmptyCurrentWeather(t *testing.T) {

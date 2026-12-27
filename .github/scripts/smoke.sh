@@ -85,7 +85,7 @@ start_app
 [[ $(body /healthz) == ok ]] || fail "/healthz did not return ok"
 current='東京都の現在の天気は晴れ、気温は7°です。'
 [[ $(body /) == "$current"$'\n''これから24時間の最高気温は9°、最低気温は3°、降水確率は最大40%です。'* ]] || fail "/ returned: $(body /)"
-[[ $(body /) == "$current"* ]] || fail "the second / returned: $(body /)"
+[[ $(body /) == "$current"$'\n''これから24時間の最高気温は9°'* ]] || fail "the second / returned: $(body /)"
 [[ $(weather_calls) == 2 ]] || fail "two requests for / made $(weather_calls) weather API calls instead of 2"
 
 calls=$(weather_calls)
