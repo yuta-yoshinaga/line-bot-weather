@@ -99,10 +99,16 @@ var notOita = []string{"寒", "暖", "暑", "涼", "温", "冷", "蒸", "明る"
 // findPlace は、文に含まれる地名を探す
 // 都道府県があれば、その中の都市だけを候補にする。「青森県横浜町」を横浜市としないため
 func findPlace(text string) (place, bool) {
-	text = otherPlaces.Replace(text)
-	prefecture, found := firstPlace(text, prefectures)
+	return searchPlaces(otherPlaces.Replace(text), indexPlace)
+}
+
+// placeIndex は、地名を表す語が文に現れる位置とその長さを返す。なければ位置は -1
+type placeIndex func(text string, candidate place) (at, length int)
+
+func searchPlaces(text string, index placeIndex) (place, bool) {
+	prefecture, found := firstPlace(text, prefectures, index)
 	if !found {
-		return firstPlace(text, cities)
+		return firstPlace(text, cities, index)
 	}
 	var inPrefecture []place
 	for _, city := range cities {
@@ -110,7 +116,7 @@ func findPlace(text string) (place, bool) {
 			inPrefecture = append(inPrefecture, city)
 		}
 	}
-	if city, found := firstPlace(text, inPrefecture); found {
+	if city, found := firstPlace(text, inPrefecture, index); found {
 		return city, true
 	}
 	return prefecture, true
@@ -118,30 +124,31 @@ func findPlace(text string) (place, bool) {
 
 // firstPlace は、文の最も前に現れる地名を返す。同じ位置なら長い語を選ぶ
 // 「東京都」が京都にならないよう、表の順ではなく位置で選ぶ
-func firstPlace(text string, places []place) (place, bool) {
+func firstPlace(text string, places []place, index placeIndex) (place, bool) {
 	var first place
-	firstAt := -1
+	firstAt, firstLength := -1, 0
 	for _, candidate := range places {
-		at := indexPlace(text, candidate.word)
+		at, length := index(text, candidate)
 		if at < 0 {
 			continue
 		}
-		if firstAt < 0 || at < firstAt || at == firstAt && len(candidate.word) > len(first.word) {
-			first, firstAt = candidate, at
+		if firstAt < 0 || at < firstAt || at == firstAt && length > firstLength {
+			first, firstAt, firstLength = candidate, at, length
 		}
 	}
 	return first, firstAt >= 0
 }
 
-// indexPlace は、語が地名として現れる位置を返す。なければ -1
-func indexPlace(text, word string) int {
+// indexPlace は、漢字の地名が現れる位置を返す
+func indexPlace(text string, candidate place) (int, int) {
+	word := candidate.word
 	if word != "大分" {
-		return strings.Index(text, word)
+		return strings.Index(text, word), len(word)
 	}
 	for from := 0; ; {
 		at := strings.Index(text[from:], word)
 		if at < 0 {
-			return -1
+			return -1, 0
 		}
 		end := from + at + len(word)
 		isNotOita := false
@@ -152,7 +159,7 @@ func indexPlace(text, word string) int {
 			}
 		}
 		if !isNotOita {
-			return from + at
+			return from + at, len(word)
 		}
 		from = end
 	}

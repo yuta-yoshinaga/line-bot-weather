@@ -20,7 +20,6 @@ import (
 
 const maxCallbackBodyBytes = 1 << 20
 
-const weatherLineUsageGuidance = "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。"
 const weatherLineUnsupportedDate = "お知らせできるのは、今日から4日後までの天気です。「明日」「明後日」「3日後」のように送ってください。"
 const weatherLineHTTPTimeout = 10 * time.Second
 
@@ -138,6 +137,14 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		return
 	}
 	fmt.Println("LINE event:", event.GetType())
+	if followEvent, ok := event.(webhook.FollowEvent); ok {
+		if followEvent.ReplyToken == "00000000000000000000000000000000" {
+			return
+		}
+		ok := replyText(bot, followEvent.ReplyToken, "友だち追加ありがとうございます。\n"+weatherLineUsageGuidance, guidanceQuickReply())
+		logReply("follow", ok, followEvent.DeliveryContext)
+		return
+	}
 	messageEvent, ok := event.(webhook.MessageEvent)
 	if !ok {
 		return
@@ -149,17 +156,24 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		if messageEvent.ReplyToken == "00000000000000000000000000000000" {
 			return
 		}
-		selectedPlace, found := findPlace(message.Text)
+		selectedPlace, found := findPlaceWithReadings(message.Text)
 		if found {
 			input.Name = selectedPlace.name
 			input.Lat = selectedPlace.lat
 			input.Lon = selectedPlace.lon
 		}
+		if isGroupSource(messageEvent.Source) && (!found || !hasGroupWeatherIntent(message.Text)) {
+			return
+		}
 		reply, shouldGetWeather, kind := weatherLineReply(message.Text, found, input)
 		if shouldGetWeather {
 			reply = weatherController.interactor.GetWeather(input)
 		}
-		ok := replyText(bot, messageEvent.ReplyToken, reply, nil)
+		var quickReply *messaging_api.QuickReply
+		if kind == "guidance" {
+			quickReply = guidanceQuickReply()
+		}
+		ok := replyText(bot, messageEvent.ReplyToken, reply, quickReply)
 		logReply(kind, ok, messageEvent.DeliveryContext)
 	case webhook.LocationMessageContent:
 		fmt.Println("LINE message: location")
@@ -171,7 +185,32 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		quickReply := locationQuickReply(input.Lat, input.Lon)
 		ok := replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetWeather(input), quickReply)
 		logReply("location", ok, messageEvent.DeliveryContext)
+	case webhook.StickerMessageContent:
+		if isGroupSource(messageEvent.Source) || messageEvent.ReplyToken == "00000000000000000000000000000000" {
+			return
+		}
+		ok := replyText(bot, messageEvent.ReplyToken, weatherLineUsageGuidance, guidanceQuickReply())
+		logReply("sticker", ok, messageEvent.DeliveryContext)
 	}
+}
+
+func isGroupSource(source webhook.SourceInterface) bool {
+	switch source.(type) {
+	case webhook.GroupSource, webhook.RoomSource:
+		return true
+	default:
+		return false
+	}
+}
+
+func hasGroupWeatherIntent(message string) bool {
+	intentText := removeNonDatePhrases(message)
+	for _, phrase := range []string{"天気", "てんき", "傘", "予報", "気温", "雨", "雪", "晴れ", "降水", "今日", "明日", "あした", "明後日", "あさって", "日後"} {
+		if strings.Contains(intentText, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func logReply(kind string, ok bool, delivery *webhook.DeliveryContext) {

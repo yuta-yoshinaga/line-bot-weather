@@ -13,7 +13,7 @@ var dayContinuationPattern = regexp.MustCompile(`^(?:後|先|間|市|町)`)
 // 「あすか」のような語を明日と読まないよう、前後の文字を見る
 var asuPattern = regexp.MustCompile(`あす(?:[のはも傘雨晴天、。？?! 　]|$)|(?:^|[、。 　])あす(?:[^かた]|$)`)
 var tomorrowPlacePattern = regexp.MustCompile(`明日(香[川取美南芝])`)
-var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "")
+var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "", "とうきょう", "", "きょうと", "")
 var dayUmbrellaPattern = regexp.MustCompile(`([明今後本昨土平休祝毎曜0-9０-９一二三四五六七八九十])日傘`)
 var unsupportedMonthDayPattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+月[ 　]*[0-9０-９一二三四五六七八九十百千]+日`)
 var unsupportedSlashDatePattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+/[0-9０-９一二三四五六七八九十百千]+`)
@@ -64,7 +64,7 @@ func findDay(text string) (day int, supported bool) {
 }
 
 // removeNonDatePhrases は、日付や傘と読み違える「明日香」と「日傘」を消す。
-// 「千日前」のような地名や「一日中」も消す。「明日香川」は明日の香川、「明日傘」は明日の傘と読む。
+// 「千日前」「きょうと」のような地名や「一日中」も消す。「明日香川」は明日の香川、「明日傘」は明日の傘と読む。
 func removeNonDatePhrases(text string) string {
 	text = nonDateNames.Replace(text)
 	text = tomorrowPlacePattern.ReplaceAllString(text, "明日、${1}")
