@@ -16,7 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/line/line-bot-sdk-go/linebot"
+	"github.com/line/line-bot-sdk-go/v8/linebot/messaging_api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -27,6 +27,7 @@ import (
 
 type replyRecord struct {
 	path, authorization, replyToken, text string
+	typeName                              string
 }
 
 func signedRequest(secret string, body []byte, valid bool) *http.Request {
@@ -60,12 +61,13 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		var payload struct {
 			ReplyToken string `json:"replyToken"`
 			Messages   []struct {
+				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		mu.Lock()
-		records = append(records, replyRecord{r.URL.Path, r.Header.Get("Authorization"), payload.ReplyToken, payload.Messages[0].Text})
+		records = append(records, replyRecord{r.URL.Path, r.Header.Get("Authorization"), payload.ReplyToken, payload.Messages[0].Text, payload.Messages[0].Type})
 		currentStatus := status
 		mu.Unlock()
 		w.WriteHeader(currentStatus)
@@ -77,7 +79,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 	getRecords := func() []replyRecord { mu.Lock(); defer mu.Unlock(); return append([]replyRecord(nil), records...) }
 	newController := func(m *mockusecase.WeatherInteractorMock) *WeatherLineController {
 		c := NewWeatherLineController(m, "appid-value", secret, token)
-		c.clientOptions = []linebot.ClientOption{linebot.WithEndpointBase(server.URL)}
+		c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 		return c
 	}
 	invoke := func(c *WeatherLineController, body []byte, valid bool) *httptest.ResponseRecorder {
@@ -123,6 +125,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			assert.Equal(t, "Bearer "+token, r[0].authorization)
 			assert.Equal(t, tc.replyToken, r[0].replyToken)
 			assert.Equal(t, tc.reply, r[0].text)
+			assert.Equal(t, "text", r[0].typeName)
 			m.AssertExpectations(t)
 		}
 	})
@@ -241,12 +244,64 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			log.SetOutput(&logs)
 			defer log.SetOutput(old)
 			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
-			assert.Contains(t, logs.String(), "APIError 500")
+			assert.Contains(t, logs.String(), "unexpected status code: 500")
 			for _, marker := range []string{"TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
 				assert.NotContains(t, logs.String(), marker)
 			}
 		}
 	})
+}
+
+func TestWeatherLineController_RejectsMissingCredentials(t *testing.T) {
+	const marker = "credential-marker"
+	for _, tc := range []struct {
+		name, secret, token string
+	}{
+		{"empty secret", "", "channel-token"},
+		{"empty token", "channel-secret", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var replies int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				replies++
+				_, _ = io.WriteString(w, `{}`)
+			}))
+			defer server.Close()
+			m := mockusecase.NewWeatherInteractorMock()
+			c := NewWeatherLineController(m, "appid", tc.secret, tc.token)
+			c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
+			w := httptest.NewRecorder()
+			c.GetWeatherLine(w, signedRequest(tc.secret, eventBody(textEvent("reply", "user", marker)), true))
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+			m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+			assert.Zero(t, replies)
+		})
+	}
+}
+
+func TestWeatherLineController_DoesNotLogMalformedBody(t *testing.T) {
+	const secret, token, marker = "channel-secret", "channel-token", "PRIVATE_BODY_MARKER"
+	m := mockusecase.NewWeatherInteractorMock()
+	c := NewWeatherLineController(m, "appid", secret, token)
+	body := []byte(`{"broken":"` + marker)
+	var logs bytes.Buffer
+	oldLog := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(oldLog)
+	oldOut := os.Stdout
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stdout = w
+	response := httptest.NewRecorder()
+	c.GetWeatherLine(response, signedRequest(secret, body, true))
+	_ = w.Close()
+	os.Stdout = oldOut
+	output, err := io.ReadAll(r)
+	require.NoError(t, err)
+	_ = r.Close()
+	assert.Equal(t, http.StatusInternalServerError, response.Code)
+	assert.NotContains(t, string(output)+logs.String(), marker)
+	m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
 }
 
 func TestGetCityNameASCII(t *testing.T) {
@@ -279,7 +334,7 @@ func TestWeatherLineController_DoesNotLogPersonalData(t *testing.T) {
 	m := mockusecase.NewWeatherInteractorMock()
 	m.On("GetCurrentWeather", mock.Anything).Return("safe reply").Twice()
 	c := NewWeatherLineController(m, "appid", secret, token)
-	c.clientOptions = []linebot.ClientOption{linebot.WithEndpointBase(server.URL)}
+	c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 	body := eventBody(textEvent("REPLYTOKENMARK", "USERIDMARK", "大阪TEXTMARK") + "," + locationEvent("LOCATIONTOKENMARK", "USERIDMARK2", "TITLEMARK", "ADDRESSMARK", 12.345, 67.89))
 	oldOut, oldLog := os.Stdout, log.Writer()
 	reader, writer, err := os.Pipe()
