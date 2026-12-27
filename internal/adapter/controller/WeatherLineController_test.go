@@ -31,6 +31,37 @@ type replyRecord struct {
 	typeName                              string
 }
 
+func TestWeatherLineReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		found         bool
+		wantReply     string
+		wantWeather   bool
+		wantTomorrow  bool
+		wantUmbrella  bool
+	}{
+		{name: "place not found", message: "明日の東京", wantReply: weatherLineUsageGuidance},
+		{name: "tomorrow", message: "明日の大阪、傘", found: true, wantWeather: true, wantTomorrow: true, wantUmbrella: true},
+		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "asuka place is not tomorrow", message: "奈良県明日香村の天気", found: true, wantWeather: true},
+		{name: "tomorrow before asuka place", message: "明日の奈良県明日香村", found: true, wantWeather: true, wantTomorrow: true},
+		{name: "sun umbrella is not umbrella intent", message: "大阪、日傘いる？", found: true, wantWeather: true},
+		{name: "tomorrow in asu form", message: "あすの大阪", found: true, wantWeather: true, wantTomorrow: true},
+		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := new(usecase.WeatherInput)
+			reply, shouldGetWeather := weatherLineReply(tc.message, tc.found, input)
+			assert.Equal(t, tc.wantReply, reply)
+			assert.Equal(t, tc.wantWeather, shouldGetWeather)
+			assert.Equal(t, tc.wantTomorrow, input.Tomorrow)
+			assert.Equal(t, tc.wantUmbrella, input.Umbrella)
+		})
+	}
+}
+
 func signedRequest(secret string, body []byte, valid bool) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, "/callback", bytes.NewReader(body))
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -178,6 +209,42 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		assert.Equal(t, "tokyo-token", r[0].replyToken)
 		assert.Equal(t, "東京の天気", r[0].text)
 		m.AssertExpectations(t)
+	})
+	t.Run("tomorrow and umbrella intent", func(t *testing.T) {
+		for _, tc := range []struct {
+			text string
+			want usecase.WeatherInput
+			call bool
+		}{
+			{"明日の大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true}, true},
+			{"大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Umbrella: true}, true},
+			{"明日の大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true, Umbrella: true}, true},
+			{"あしたの横浜", usecase.WeatherInput{Name: "横浜市", Lat: "35.45", Lon: "139.64", Appid: "appid-value", Tomorrow: true}, true},
+			{"明後日の大阪", usecase.WeatherInput{}, false}, {"あさっての大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
+		} {
+			t.Run(tc.text, func(t *testing.T) {
+				reset()
+				m := mockusecase.NewWeatherInteractorMock()
+				if tc.call {
+					m.On("GetCurrentWeather", mock.Anything).Return("reply").Once()
+				}
+				assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("intent-token", "user", tc.text)), true).Code)
+				if tc.call {
+					m.AssertCalled(t, "GetCurrentWeather", &tc.want)
+					assert.Equal(t, "reply", getRecords()[0].text)
+				} else {
+					m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+					records := getRecords()
+					require.Len(t, records, 1)
+					if strings.Contains(tc.text, "明後日") || strings.Contains(tc.text, "あさって") {
+						assert.Equal(t, "お知らせできるのは、今と明日の天気です。", records[0].text)
+					} else {
+						assert.Equal(t, weatherLineUsageGuidance, records[0].text)
+					}
+				}
+				m.AssertExpectations(t)
+			})
+		}
 	})
 	t.Run("ignored events", func(t *testing.T) {
 		for _, event := range []string{textEvent(strings.Repeat("0", 32), "u", "x"), locationEvent(strings.Repeat("0", 32), "u", "t", "a", 1, 2), `{"type":"follow","replyToken":"follow-token","source":{"type":"user","userId":"u"},"timestamp":0}`, `{"type":"message","replyToken":"sticker-token","source":{"type":"user","userId":"u"},"timestamp":0,"message":{"type":"sticker","id":"3","packageId":"1","stickerId":"1"}}`} {
