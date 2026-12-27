@@ -6,7 +6,7 @@ LINE chatbot in Go that receives a location (Japanese prefecture or major city n
 
 | Tool | Version |
 |------|---------|
-| [Go](https://go.dev/) | 1.27 or later (`go.mod` declares `go 1.27.0`) |
+| [Go](https://go.dev/) | the version in `go.mod`, or later |
 | [golangci-lint](https://golangci-lint.run/) | v2.15.0 |
 | `goimports` | any (`golang.org/x/tools/cmd/goimports`) |
 | [jq](https://jqlang.github.io/jq/) | any (used by hooks) |
@@ -96,7 +96,8 @@ Always run `git commit` standalone — **never** chain it with `git add` using `
 - **PR target**: `develop`.
 - **Releases**: Pushing to `master` triggers version bump, git tag, and GitHub Release ([`.github/workflows/release-tag.yml`](.github/workflows/release-tag.yml)).
 - **Conventional Commits**: `<type>[optional scope]: <description>` using types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`.
-- **Merge policy**: Merge only when the user explicitly instructs it.
+- **Merge policy**: Merge only when the user explicitly instructs it. The one exception is Renovate, which merges its own minor and patch updates into `develop` after every check passes.
+- **Dependency updates**: Renovate ([`renovate.json`](renovate.json)) opens weekly PRs for Go modules, the Go version, GitHub Actions, `golangci-lint` and `goimports`, seven days after a release. Major updates, a new Go line, and the release-only actions wait for the user. Dependabot opens security fixes only.
 
 ## CI
 
