@@ -28,11 +28,11 @@ func NewWeatherInteractor(repository OpenWeatherMapRepositoryIF, presenter prese
 
 // GetWeather 天気情報取得メソッド
 func (weatherInteractor WeatherInteractor) GetWeather(input *WeatherInput) string {
-	weatherOutput := new(presenter.WeatherOutput)
-	weatherOutput.Day = input.Day
 	if input.Day == 1 {
 		return weatherInteractor.getTomorrowWeather(input)
 	}
+	weatherOutput := new(presenter.WeatherOutput)
+	weatherOutput.Day = input.Day
 	weatherOutput.Weather = weatherInteractor.repository.GetCurrentWeather(input.Lat, input.Lon)
 	if weatherOutput.Weather != nil {
 		weatherOutput.Name = input.Name

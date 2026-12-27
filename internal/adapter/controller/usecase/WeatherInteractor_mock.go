@@ -17,7 +17,7 @@ func NewWeatherInteractorMock() *WeatherInteractorMock {
 	return weatherInteractorMock
 }
 
-// GetCurrentWeather 天気情報取得メソッド
+// GetWeather 天気情報取得メソッド
 func (mock *WeatherInteractorMock) GetWeather(input *usecase.WeatherInput) string {
 	return mock.Called(input).Get(0).(string)
 }

@@ -161,3 +161,18 @@ func TestWeatherInteractor_DoesNotMutateCurrentWeather(t *testing.T) {
 	assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&WeatherInput{Name: "別名", Lat: "1", Lon: "2"}))
 	assert.Equal(t, before, *weather)
 }
+
+func TestWeatherInteractor_UmbrellaNeededFromCurrentWeatherWithoutForecast(t *testing.T) {
+	current := &domain.CurrentWeather{Weather: []domain.Weather{{ID: 701}, {ID: 500}}}
+	repo := NewOpenWeatherMapRepositoryMock()
+	repo.On("GetCurrentWeather", "1", "2").Return(current).Once()
+	repo.On("GetForecast", "1", "2", 8).Return((*domain.Forecast)(nil)).Once()
+	pre := usecasepresenter.NewWeatherPresenterMock()
+	pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{
+		Weather: current, Name: "", Forecast: nil, Umbrella: usecasepresenter.UmbrellaNeeded,
+	}).Return("reply").Once()
+
+	assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&WeatherInput{Lat: "1", Lon: "2", Umbrella: true}))
+	repo.AssertExpectations(t)
+	pre.AssertExpectations(t)
+}

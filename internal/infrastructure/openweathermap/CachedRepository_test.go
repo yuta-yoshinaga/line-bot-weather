@@ -1,0 +1,190 @@
+package openweathermap
+
+import (
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
+)
+
+type cachedRepoStub struct {
+	mu            sync.Mutex
+	currentCalls  int
+	forecastCalls int
+	lat, lon      string
+	current       *domain.CurrentWeather
+	nilCurrent    bool
+}
+
+func (s *cachedRepoStub) GetCurrentWeather(lat, lon string) *domain.CurrentWeather {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.currentCalls++
+	s.lat, s.lon = lat, lon
+	if s.nilCurrent {
+		return nil
+	}
+	if s.current != nil {
+		return s.current
+	}
+	return &domain.CurrentWeather{Weather: []domain.Weather{{ID: 800}}}
+}
+func (s *cachedRepoStub) GetForecast(lat, lon string, count int) *domain.Forecast {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forecastCalls++
+	s.lat, s.lon = lat, lon
+	return &domain.Forecast{List: []domain.ForecastEntry{{}}}
+}
+
+func TestCachedRepositoryTTLAndRoundedCoordinates(t *testing.T) {
+	stub := &cachedRepoStub{}
+	repo := NewCachedRepository(stub)
+	now := time.Unix(100, 0)
+	repo.now = func() time.Time { return now }
+	repo.GetCurrentWeather("34.6901", "135.1234")
+	repo.GetCurrentWeather("34.6949", "135.1234")
+	assert.True(t, stub.currentCalls == 1 && stub.lat == "34.69" && stub.lon == "135.12")
+	now = now.Add(5 * time.Minute)
+	repo.GetCurrentWeather("34.6901", "135.1234")
+	assert.Equal(t, 2, stub.currentCalls)
+}
+
+func TestCachedRepositorySeparatesKeysAndDoesNotCacheFailures(t *testing.T) {
+	stub := &cachedRepoStub{}
+	repo := NewCachedRepository(stub)
+	repo.GetCurrentWeather("1", "2")
+	repo.GetCurrentWeather("1", "3")
+	repo.GetForecast("1", "2", 1)
+	repo.GetForecast("1", "2", 2)
+	assert.True(t, stub.currentCalls == 2 && stub.forecastCalls == 2)
+}
+
+func TestCachedRepositoryDoesNotCacheNilOrEmptyCurrentWeather(t *testing.T) {
+	stub := &cachedRepoStub{}
+	repo := NewCachedRepository(stub)
+	empty := &domain.CurrentWeather{}
+	stub.current = empty
+	repo.GetCurrentWeather("1", "2")
+	repo.GetCurrentWeather("1", "2")
+	assert.Equal(t, 2, stub.currentCalls)
+	stub.current = nil
+	stub.nilCurrent = true
+	repo.GetCurrentWeather("1", "2")
+	repo.GetCurrentWeather("1", "2")
+	assert.Equal(t, 4, stub.currentCalls)
+}
+
+func TestCachedRepositoryEvictsOldestAndExpiredEntries(t *testing.T) {
+	t.Run("evicts only oldest at capacity", func(t *testing.T) {
+		stub := &cachedRepoStub{}
+		repo := NewCachedRepository(stub)
+		now := time.Unix(100, 0)
+		repo.now = func() time.Time { return now }
+		for i := 0; i < cachedRepositoryMaxEntries; i++ {
+			repo.GetCurrentWeather("1", string(rune(i+1000)))
+			now = now.Add(time.Second)
+		}
+		repo.GetCurrentWeather("1", string(rune(1200)))
+		assert.Len(t, repo.entries, cachedRepositoryMaxEntries)
+		secondCalls := stub.currentCalls
+		repo.GetCurrentWeather("1", string(rune(1001)))
+		assert.Equal(t, secondCalls, stub.currentCalls, "2 番目の場所はキャッシュに残る")
+		repo.GetCurrentWeather("1", string(rune(1000)))
+		assert.Equal(t, secondCalls+1, stub.currentCalls, "最初の場所は再取得される")
+	})
+
+	t.Run("removes expired entries before evicting live entries", func(t *testing.T) {
+		stub := &cachedRepoStub{}
+		repo := NewCachedRepository(stub)
+		now := time.Unix(100, 0)
+		repo.now = func() time.Time { return now }
+		for i := 0; i < cachedRepositoryMaxEntries; i++ {
+			repo.GetCurrentWeather("1", string(rune(i+1000)))
+			now = now.Add(time.Second)
+		}
+		// 最初の項目だけ期限切れにして、残りは期限内に保つ。
+		now = time.Unix(100, 0).Add(cachedRepositoryTTL)
+		repo.GetCurrentWeather("1", string(rune(1200)))
+		assert.Len(t, repo.entries, cachedRepositoryMaxEntries)
+		before := stub.currentCalls
+		repo.GetCurrentWeather("1", string(rune(1001)))
+		assert.Equal(t, before, stub.currentCalls, "期限内の項目は残る")
+	})
+}
+
+func TestCachedRepositoryForecastTTLAndNil(t *testing.T) {
+	t.Run("forecast is reused through just before expiry", func(t *testing.T) {
+		stub := &cachedRepoStub{}
+		repo := NewCachedRepository(stub)
+		now := time.Unix(100, 0)
+		repo.now = func() time.Time { return now }
+		first := repo.GetForecast("1", "2", 8)
+		now = now.Add(cachedRepositoryTTL - time.Nanosecond)
+		second := repo.GetForecast("1", "2", 8)
+		require.Same(t, first, second)
+		assert.Equal(t, 1, stub.forecastCalls)
+	})
+
+	t.Run("nil forecast is not cached", func(t *testing.T) {
+		stub := &cachedRepoStub{nilCurrent: true}
+		// 予報の返却値を切り替えるスタブを使う。
+		repo := NewCachedRepository(forecastResultStub{cachedRepoStub: stub, nilForecast: true})
+		assert.Nil(t, repo.GetForecast("1", "2", 8))
+		assert.Nil(t, repo.GetForecast("1", "2", 8))
+		assert.Equal(t, 2, stub.forecastCalls)
+	})
+}
+
+type forecastResultStub struct {
+	*cachedRepoStub
+	nilForecast bool
+}
+
+func (s forecastResultStub) GetForecast(lat, lon string, count int) *domain.Forecast {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forecastCalls++
+	if s.nilForecast {
+		return nil
+	}
+	return &domain.Forecast{List: []domain.ForecastEntry{{}}}
+}
+
+func TestCachedRepositoryPassesUnparseableCoordinatesUnchanged(t *testing.T) {
+	stub := &cachedRepoStub{}
+	repo := NewCachedRepository(stub)
+	repo.GetCurrentWeather("north", "east")
+	assert.True(t, stub.lat == "north" && stub.lon == "east")
+}
+
+func TestCachedRepositoryConcurrentCurrentAndForecast(t *testing.T) {
+	stub := &cachedRepoStub{}
+	repo := NewCachedRepository(stub)
+	var wg sync.WaitGroup
+	errors := make(chan string, 200)
+	for i := 0; i < 200; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			location := "same"
+			if i%2 != 0 {
+				location = "different"
+			}
+			current := repo.GetCurrentWeather(location, "2")
+			forecast := repo.GetForecast(location, "2", 8)
+			if current == nil || forecast == nil {
+				errors <- "missing weather result"
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errors)
+	for err := range errors {
+		assert.Empty(t, err)
+	}
+}
