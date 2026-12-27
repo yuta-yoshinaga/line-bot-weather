@@ -13,9 +13,11 @@ import (
 const cachedRepositoryTTL = 5 * time.Minute
 const cachedRepositoryMaxEntries = 200
 
+// maxForecastEntries は、無料の予報で取れる件数の上限 (5 日分)。
+const maxForecastEntries = 40
+
 type cacheKey struct {
 	kind, lat, lon string
-	count          int
 }
 type cacheEntry struct {
 	value            any
@@ -89,10 +91,15 @@ func (r *CachedRepository) GetCurrentWeather(lat, lon string) *domain.CurrentWea
 	return w
 }
 
-// GetForecast returns the cached or newly fetched forecast, or nil on failure.
+// GetForecast returns up to count entries of the cached or newly fetched forecast, or nil on
+// failure. It always fetches the full five days, so every count for a place shares one API call.
 func (r *CachedRepository) GetForecast(lat, lon string, count int) *domain.Forecast {
 	lat, lon = roundedCoordinate(lat), roundedCoordinate(lon)
-	value := r.get(cacheKey{kind: "forecast", lat: lat, lon: lon, count: count}, func() any { return r.next.GetForecast(lat, lon, count) }, func(v any) bool { f, ok := v.(*domain.Forecast); return ok && f != nil && len(f.List) > 0 })
+	value := r.get(cacheKey{kind: "forecast", lat: lat, lon: lon}, func() any { return r.next.GetForecast(lat, lon, maxForecastEntries) }, func(v any) bool { f, ok := v.(*domain.Forecast); return ok && f != nil && len(f.List) > 0 })
 	f, _ := value.(*domain.Forecast)
-	return f
+	if f == nil || count <= 0 || len(f.List) <= count {
+		return f
+	}
+	// 使い回す予報を変えないよう、必要な分だけの別の値を返す
+	return &domain.Forecast{City: f.City, List: f.List[:count:count]}
 }
