@@ -20,19 +20,23 @@ func NewWeatherInteractor(repository OpenWeatherMapRepositoryIF, presenter prese
 func (weatherInteractor WeatherInteractor) GetCurrentWeather(input *WeatherInput) string {
 	weatherOutput := new(presenter.WeatherOutput)
 	query := ""
-	if input.City != "" {
-		query += "q=" + input.City
-	}
 	if input.Lat != "" {
-		query += "&lat=" + input.Lat
+		query += "lat=" + input.Lat
 	}
 	if input.Lon != "" {
-		query += "&lon=" + input.Lon
+		if query != "" {
+			query += "&"
+		}
+		query += "lon=" + input.Lon
 	}
-	query += "&appid=" + input.Appid
-	query += "&lang=ja"
-	query += "&units=metric"
+	if query != "" {
+		query += "&"
+	}
+	query += "appid=" + input.Appid + "&lang=ja&units=metric"
 	weatherOutput.Weather = weatherInteractor.repository.GetCurrentWeather(query)
+	if weatherOutput.Weather != nil && input.Name != "" {
+		weatherOutput.Weather.Name = input.Name
+	}
 	if weatherOutput.Weather != nil && len(weatherOutput.Weather.Weather) > 0 {
 		weatherOutput.Forecast = weatherInteractor.repository.GetForecast(query + "&cnt=8")
 	}

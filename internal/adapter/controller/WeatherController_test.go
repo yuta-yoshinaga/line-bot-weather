@@ -14,10 +14,12 @@ import (
 
 func TestWeatherController_GetWeather(t *testing.T) {
 	appid := "appid"
-	city := "tokyo,JP"
+	lat, lon, name := "35.69", "139.69", "東京都"
 	input := new(usecase.WeatherInput)
 	input.Appid = appid
-	input.City = city
+	input.Lat = lat
+	input.Lon = lon
+	input.Name = name
 
 	interactorMock := mockusecase.NewWeatherInteractorMock()
 	interactorMock.On("GetCurrentWeather", input).Return("東京都の本日の天気は晴れ。現在の気温は15°、最高気温は20°、最低気温は10°です。")

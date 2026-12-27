@@ -25,6 +25,9 @@ func NewWeatherController(interactor usecase.WeatherInteractorIF, Appid string) 
 func (weatherController WeatherController) GetWeather(w http.ResponseWriter, r *http.Request) {
 	input := new(usecase.WeatherInput)
 	input.Appid = weatherController.Appid
-	input.City = "tokyo,JP"
+	tokyo, _ := findPlace("東京")
+	input.Lat = tokyo.lat
+	input.Lon = tokyo.lon
+	input.Name = tokyo.name
 	_, _ = fmt.Fprintf(w, "%s", weatherController.interactor.GetCurrentWeather(input))
 }
