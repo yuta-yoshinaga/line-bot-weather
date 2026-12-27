@@ -3,6 +3,10 @@ on:
   push:
     branches:
       - master
+  # A manual run is always a dry run: it previews the next version and publishes nothing.
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,11 +14,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Bump version and push tag
         id: tag_version
-        uses: mathieudutour/github-tag-action@v6.2
+        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7.0.0
         with:
           github_token: ${{ github.token }}
+          # Preview the next release rather than a branch build when run from develop.
+          release_branches: ${{ github.event_name == 'push' && 'master' || '.*' }}
+          dry_run: ${{ github.event_name != 'push' }}
+      - name: Show the version
+        env:
+          PREVIOUS: ${{ steps.tag_version.outputs.previous_tag }}
+          NEW: ${{ steps.tag_version.outputs.new_tag }}
+          CHANGELOG: ${{ steps.tag_version.outputs.changelog }}
+        run: printf '%s -> %s\n\n%s\n' "$PREVIOUS" "$NEW" "$CHANGELOG" >> "$GITHUB_STEP_SUMMARY"
       - name: Create a GitHub release
-        uses: ncipollo/release-action@v1
+        if: github.event_name == 'push' && steps.tag_version.outputs.new_tag != ''
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
           tag: ${{ steps.tag_version.outputs.new_tag }}
           name: Release ${{ steps.tag_version.outputs.new_tag }}
