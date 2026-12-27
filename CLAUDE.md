@@ -97,11 +97,12 @@ Always run `git commit` standalone — **never** chain it with `git add` using `
 - **Releases**: Pushing to `master` triggers version bump, git tag, and GitHub Release ([`.github/workflows/release-tag.yml`](.github/workflows/release-tag.yml)).
 - **Conventional Commits**: `<type>[optional scope]: <description>` using types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`.
 - **Merge policy**: Merge only when the user explicitly instructs it. The one exception is Renovate, which merges its own minor and patch updates into `develop` after every check passes.
-- **Dependency updates**: Renovate ([`renovate.json`](renovate.json)) opens weekly PRs for Go modules, the Go version, GitHub Actions, `golangci-lint` and `goimports`, seven days after a release. Major updates, a new Go line, and the release-only actions wait for the user. Dependabot opens security fixes only.
+- **Dependency updates**: Renovate ([`renovate.json`](renovate.json)) opens weekly PRs for Go modules, the Go version, GitHub Actions, `golangci-lint`, `goimports` and `doc2go`, seven days after a release. Major updates, a new Go line, and the release-only actions wait for the user. Dependabot opens security fixes only.
 
 ## CI
 
 - Hook self-tests, lint (`golangci-lint`), `go test`, the startup smoke test ([`.github/scripts/smoke.sh`](.github/scripts/smoke.sh)), and CodeQL ([`.github/workflows/codeql-analysis.yml`](.github/workflows/codeql-analysis.yml)).
+- [`.github/workflows/godoc.yml`](.github/workflows/godoc.yml) builds the Go documentation on every PR and publishes it at https://yuta-yoshinaga.github.io/line-bot-weather/ after a push to `develop`.
 
 ## Detailed Rules
 

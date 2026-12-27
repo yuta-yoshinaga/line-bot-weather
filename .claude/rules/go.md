@@ -30,5 +30,5 @@ See [`CLAUDE.md`](../../CLAUDE.md) for commands, architecture, coverage targets,
 ## Code Conventions
 
 - Keep dependencies inward (`cmd/server` -> `internal/infrastructure` -> `internal/adapter` -> `internal/usecase` -> `internal/domain`).
-- Add GoDoc comments on new or modified exported symbols.
+- Add GoDoc comments in English on new or modified exported symbols: a full sentence that starts with the name and says what a caller needs. The linter only checks that they exist and start with the name.
 - Remove confirmed dead code encountered during edits; check manually for interface or mock usage first.

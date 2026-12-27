@@ -26,18 +26,18 @@ const maxCallbackBodyBytes = 1 << 20
 const weatherLineUnsupportedDate = "お知らせできるのは、今日から4日後までの天気です。「明日」「明後日」「3日後」のように送ってください。"
 const weatherLineHTTPTimeout = 10 * time.Second
 
-// WeatherLineController LINE天気情報取得コントローラ
+// WeatherLineController validates LINE callbacks and sends weather replies asynchronously.
 type WeatherLineController struct {
 	WeatherController
-	ChannelSecret string
-	ChannelToken  string
+	ChannelSecret string // LINE channel secret used to validate callback signatures.
+	ChannelToken  string // LINE channel access token used to send replies.
 	clientOptions []messaging_api.MessagingApiAPIOption
 	replyTimeout  time.Duration
 	run           func(func()) // 応答後の処理の起動方法。試験では同期実行に差し替える
 	pending       *sync.WaitGroup
 }
 
-// NewWeatherLineController コンストラクタ
+// NewWeatherLineController creates a LINE controller using the interactor and channel credentials.
 func NewWeatherLineController(interactor usecase.WeatherInteractorIF, ChannelSecret string, ChannelToken string) *WeatherLineController {
 	weatherController := new(WeatherLineController)
 	weatherController.interactor = interactor
@@ -49,7 +49,9 @@ func NewWeatherLineController(interactor usecase.WeatherInteractorIF, ChannelSec
 	return weatherController
 }
 
-// GetWeatherLine 天気情報取得メソッド
+// GetWeatherLine validates a callback and answers 200 before the replies are sent, because LINE
+// expects an answer within two seconds. It answers 400 to a bad signature, 413 to a body that is
+// too large, and 500 when the channel secret or token is empty.
 func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCallbackBodyBytes)
 	if weatherController.ChannelSecret == "" || weatherController.ChannelToken == "" {
@@ -87,7 +89,7 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 	w.WriteHeader(http.StatusOK)
 }
 
-// Wait は、応答後に実行中のイベント処理が終わるまで待つ。
+// Wait blocks until the accepted events are processed. It returns the error of ctx if ctx ends first.
 func (weatherController WeatherLineController) Wait(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() { weatherController.pending.Wait(); close(done) }()

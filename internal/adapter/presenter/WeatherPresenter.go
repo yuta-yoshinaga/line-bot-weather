@@ -1,3 +1,4 @@
+// Package presenter formats weather data as text and structured card output.
 package presenter
 
 import (
@@ -13,22 +14,22 @@ import (
 
 const weatherUnavailableText = "天気を取得できませんでした。時間をおいてお試しください。"
 
-// WeatherPresenter 天気情報取得プレゼンター
+// WeatherPresenter formats weather output for user-facing replies.
 type WeatherPresenter struct {
 }
 
-// NewWeatherPresenter コンストラクタ
+// NewWeatherPresenter creates a presenter with no external dependencies.
 func NewWeatherPresenter() *WeatherPresenter {
 	weatherPresenter := new(WeatherPresenter)
 	return weatherPresenter
 }
 
-// GetWeatherText 天気予報テキスト取得
+// GetWeatherText formats the supplied output as a plain-text reply.
 func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter.WeatherOutput) string {
 	return weatherPresenter.GetWeatherReport(output).Text
 }
 
-// GetWeatherReport 天気予報の返信文とカード用データを作成する。
+// GetWeatherReport formats the reply text and optional card data for the supplied weather output.
 func (weatherPresenter WeatherPresenter) GetWeatherReport(output *usecasepresenter.WeatherOutput) *usecasepresenter.WeatherReport {
 	text := weatherPresenter.weatherText(output)
 	report := &usecasepresenter.WeatherReport{Text: text}

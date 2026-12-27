@@ -1,17 +1,18 @@
+// Package presenter defines weather output data and presentation interfaces.
 package presenter
 
-// UmbrellaAdvice は傘の案内種別を表す。
+// UmbrellaAdvice identifies the umbrella guidance to include in a weather reply.
 type UmbrellaAdvice int
 
 const (
-	// UmbrellaNone は傘の案内が設定されていない状態。
+	// UmbrellaNone indicates that no umbrella guidance was requested.
 	UmbrellaNone UmbrellaAdvice = iota
-	// UmbrellaNotNeeded は傘が不要な状態。
+	// UmbrellaNotNeeded indicates that an umbrella is not needed.
 	UmbrellaNotNeeded
-	// UmbrellaFolding は折りたたみ傘があると安心な状態。
+	// UmbrellaFolding recommends carrying a folding umbrella.
 	UmbrellaFolding
-	// UmbrellaNeeded は傘が必要な状態。
+	// UmbrellaNeeded indicates that an umbrella is needed.
 	UmbrellaNeeded
-	// UmbrellaUnknown は傘の要否を判断できない状態。
+	// UmbrellaUnknown indicates that available weather data cannot determine whether an umbrella is needed.
 	UmbrellaUnknown
 )

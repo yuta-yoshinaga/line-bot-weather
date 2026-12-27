@@ -1,7 +1,7 @@
 package domain
 
-// Coord City geo location
+// Coord contains a location's longitude and latitude in degrees.
 type Coord struct {
-	Lon float64 `json:"lon"` // longitude
-	Lat float64 `json:"lat"` // latitude
+	Lon float64 `json:"lon"` // Longitude in degrees.
+	Lat float64 `json:"lat"` // Latitude in degrees.
 }
