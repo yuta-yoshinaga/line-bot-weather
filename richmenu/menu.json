@@ -1,0 +1,14 @@
+{
+  "size": { "width": 2500, "height": 843 },
+  "selected": true,
+  "name": "weather-menu-v1",
+  "chatBarText": "メニュー",
+  "areas": [
+    { "bounds": { "x": 0, "y": 0, "width": 833, "height": 843 },
+      "action": { "type": "uri", "label": "場所を送る", "uri": "https://line.me/R/nv/location/" } },
+    { "bounds": { "x": 833, "y": 0, "width": 834, "height": 843 },
+      "action": { "type": "postback", "label": "地名を入力", "data": "menu=keyboard", "inputOption": "openKeyboard" } },
+    { "bounds": { "x": 1667, "y": 0, "width": 833, "height": 843 },
+      "action": { "type": "message", "label": "使い方", "text": "使い方" } }
+  ]
+}
