@@ -9,7 +9,12 @@ import (
 var daysAfterPattern = regexp.MustCompile(`([0-9０-９一二三四五六七八九十百千]+)[ 　]*日[ 　]*(?:後|先)`)
 var unsupportedDayPattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+[ 　]*日`)
 var dayContinuationPattern = regexp.MustCompile(`^(?:後|先|間|市|町)`)
-var dayUmbrellaPattern = regexp.MustCompile(`([明今後0-9０-９一二三四五六七八九十])日傘`)
+
+// 「あすか」のような語を明日と読まないよう、前後の文字を見る
+var asuPattern = regexp.MustCompile(`あす(?:[のはも傘雨晴天、。？?! 　]|$)|(?:^|[、。 　])あす(?:[^かた]|$)`)
+var tomorrowPlacePattern = regexp.MustCompile(`明日(香[川取美南芝])`)
+var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "")
+var dayUmbrellaPattern = regexp.MustCompile(`([明今後本昨土平休祝毎曜0-9０-９一二三四五六七八九十])日傘`)
 var unsupportedMonthDayPattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+月[ 　]*[0-9０-９一二三四五六七八九十百千]+日`)
 var unsupportedSlashDatePattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+/[0-9０-９一二三四五六七八九十百千]+`)
 
@@ -33,18 +38,13 @@ func findDay(text string) (day int, supported bool) {
 			return 2, true
 		}
 	}
-	for _, word := range []string{"明日", "あした", "あすの"} {
-		if strings.Contains(intentText, word) {
-			return 1, true
-		}
+	if strings.Contains(intentText, "明日") || strings.Contains(intentText, "あした") || asuPattern.MatchString(intentText) {
+		return 1, true
 	}
-	for _, word := range []string{"再来週", "来週", "週末", "来月", "来年", "週間", "土日", "昨日", "おととい", "一昨日"} {
+	for _, word := range []string{"再来週", "来週", "週末", "来月", "来年", "週間", "土日"} {
 		if strings.Contains(intentText, word) {
 			return 0, false
 		}
-	}
-	if unsupportedMonthDayPattern.MatchString(intentText) || unsupportedSlashDatePattern.MatchString(intentText) {
-		return 0, false
 	}
 	// 「今」だけでは今日と決めない。「今週の土曜」や「今治」にも含まれる。
 	for _, word := range []string{"今日", "きょう"} {
@@ -52,10 +52,10 @@ func findDay(text string) (day int, supported bool) {
 			return 0, true
 		}
 	}
-	if containsUnsupportedDay(intentText) {
+	if unsupportedMonthDayPattern.MatchString(intentText) || unsupportedSlashDatePattern.MatchString(intentText) || containsUnsupportedDay(intentText) {
 		return 0, false
 	}
-	for _, word := range []string{"月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"} {
+	for _, word := range []string{"昨日", "おととい", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"} {
 		if strings.Contains(intentText, word) {
 			return 0, false
 		}
@@ -64,9 +64,10 @@ func findDay(text string) (day int, supported bool) {
 }
 
 // removeNonDatePhrases は、日付や傘と読み違える「明日香」と「日傘」を消す。
-// 「明日香川」は明日の香川、「明日傘」は明日の傘と読む。
+// 「千日前」のような地名や「一日中」も消す。「明日香川」は明日の香川、「明日傘」は明日の傘と読む。
 func removeNonDatePhrases(text string) string {
-	text = strings.ReplaceAll(text, "明日香川", "明日、香川")
+	text = nonDateNames.Replace(text)
+	text = tomorrowPlacePattern.ReplaceAllString(text, "明日、${1}")
 	text = strings.ReplaceAll(text, "明日香", "")
 	text = dayUmbrellaPattern.ReplaceAllString(text, "${1}日、傘")
 	return strings.ReplaceAll(text, "日傘", "")
