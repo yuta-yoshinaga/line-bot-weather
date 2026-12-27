@@ -59,3 +59,24 @@ func TestPlaceDayUmbrellaAndGroupIntent(t *testing.T) {
 		})
 	}
 }
+
+func TestWeeklyIntentBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"大阪の週間天気", true}, {"大阪の1週間の天気", true}, {"大阪の１週間", true}, {"大阪の一週間", true}, {"大阪の5日間", true}, {"大阪の５日間", true}, {"大阪の五日間", true},
+		{"大阪の2週間", false}, {"大阪の3週間", false}, {"大阪の二週間", false}, {"大阪の15日間", false}, {"大阪の25日間", false}, {"大阪の十五日間", false},
+		{"大阪の1週間後", false}, {"大阪の１週間前", false}, {"大阪の週間後", false}, {"大阪の週間前", false},
+	} {
+		input := new(usecase.WeatherInput)
+		_, _, kind := weatherLineReply(tc.text, true, input)
+		assert.Equal(t, tc.want, input.Week, tc.text)
+		if tc.want {
+			assert.Zero(t, input.Day, tc.text)
+			assert.Equal(t, "week", kind, tc.text)
+		} else {
+			assert.NotEqual(t, "week", kind, tc.text)
+		}
+	}
+}

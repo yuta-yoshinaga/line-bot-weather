@@ -18,6 +18,16 @@ type WeatherCard struct {
 	Details       []CardItem
 	Forecast      []CardItem
 	ForecastTitle string
+	Days          []DayForecast
+}
+
+// DayForecast は週間カードに表示する 1 日分の予報。
+type DayForecast struct {
+	Date string
+	Kind WeatherKind
+	High string
+	Low  string
+	Pop  string
 }
 
 // CardItem はカードのラベルと値を表す。

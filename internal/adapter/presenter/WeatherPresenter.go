@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
@@ -39,6 +40,9 @@ func (weatherPresenter WeatherPresenter) GetWeatherReport(output *usecasepresent
 }
 
 func (weatherPresenter WeatherPresenter) weatherText(output *usecasepresenter.WeatherOutput) string {
+	if output != nil && output.Week != nil {
+		return weatherPresenter.weekText(output)
+	}
 	if output != nil && output.Day >= 1 && output.Day <= 4 {
 		if output.Forecast == nil || len(output.Forecast.List) == 0 {
 			return weatherUnavailableText
@@ -65,11 +69,27 @@ func (weatherPresenter WeatherPresenter) weatherText(output *usecasepresenter.We
 	return result
 }
 
-func (weatherPresenter WeatherPresenter) dayText(output *usecasepresenter.WeatherOutput) string {
-	location := output.Location
-	if location == nil {
-		location = time.FixedZone("JST", 9*60*60)
+func (weatherPresenter WeatherPresenter) weekText(output *usecasepresenter.WeatherOutput) string {
+	if len(output.Week) == 0 {
+		return weatherUnavailableText
 	}
+	lines := []string{output.Name + "の5日間の天気です。"}
+	for _, day := range weekForecastDays(output.Week, outputLocation(output.Location)) {
+		line := day.values.Date
+		if day.description != "" {
+			line += " " + day.description
+		}
+		line += " 最高" + day.values.High + " 最低" + day.values.Low + " 降水" + day.values.Pop
+		lines = append(lines, line)
+	}
+	if len(lines) == 1 {
+		return weatherUnavailableText
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (weatherPresenter WeatherPresenter) dayText(output *usecasepresenter.WeatherOutput) string {
+	location := outputLocation(output.Location)
 	maxTemp, minTemp, maxPop, daytime := forecastValues(output.Forecast.List, location)
 	dayName := "明日"
 	if output.Day >= 2 {
@@ -96,21 +116,20 @@ func (weatherPresenter WeatherPresenter) weatherCard(output *usecasepresenter.We
 		return nil
 	}
 	card := &usecasepresenter.WeatherCard{Place: output.Name, Umbrella: output.Umbrella}
+	if output.Week != nil {
+		return weatherWeekCard(output)
+	}
 	if output.Umbrella != usecasepresenter.UmbrellaNone {
 		card.Answer = umbrellaText(output.Umbrella)
 	}
-	location := output.Location
-	if location == nil {
-		location = time.FixedZone("JST", 9*60*60)
-	}
+	location := outputLocation(output.Location)
 	if output.Day >= 1 && output.Day <= 4 {
 		if output.Forecast == nil || len(output.Forecast.List) == 0 {
 			return nil
 		}
 		at := time.Unix(output.Forecast.List[0].Dt, 0).In(location)
-		weekday := []string{"日", "月", "火", "水", "木", "金", "土"}[at.Weekday()]
 		labels := []string{"", "明日", "明後日", "3日後", "4日後"}
-		card.Title = labels[output.Day] + " " + at.Format("1/2") + "（" + weekday + "）"
+		card.Title = labels[output.Day] + " " + formatForecastDate(at)
 		maxTemp, minTemp, maxPop, daytime := forecastValues(output.Forecast.List, location)
 		if daytime != nil {
 			card.Condition = daytime.Weather[0].Description
@@ -134,6 +153,58 @@ func (weatherPresenter WeatherPresenter) weatherCard(output *usecasepresenter.We
 		card.Forecast = []usecasepresenter.CardItem{{Label: "最高", Value: formatTemp(maxTemp) + "°"}, {Label: "最低", Value: formatTemp(minTemp) + "°"}, {Label: "降水確率", Value: strconv.Itoa(roundedPop(maxPop)) + "%"}}
 	}
 	return card
+}
+
+type weekDayValues struct {
+	values      usecasepresenter.DayForecast
+	description string
+	kind        usecasepresenter.WeatherKind
+}
+
+func weatherWeekCard(output *usecasepresenter.WeatherOutput) *usecasepresenter.WeatherCard {
+	days := weekForecastDays(output.Week, outputLocation(output.Location))
+	if len(days) == 0 {
+		return nil
+	}
+	card := &usecasepresenter.WeatherCard{Title: "5日間の天気", Place: output.Name, Umbrella: output.Umbrella}
+	for _, day := range days {
+		forecast := day.values
+		forecast.Kind = day.kind
+		card.Days = append(card.Days, forecast)
+	}
+	return card
+}
+
+func weekForecastDays(week []*domain.Forecast, location *time.Location) []weekDayValues {
+	days := make([]weekDayValues, 0, len(week))
+	for _, forecast := range week {
+		if forecast == nil || len(forecast.List) == 0 {
+			continue
+		}
+		maxTemp, minTemp, maxPop, daytime := forecastValues(forecast.List, location)
+		at := time.Unix(forecast.List[0].Dt, 0).In(location)
+		day := weekDayValues{values: usecasepresenter.DayForecast{
+			Date: formatForecastDate(at), High: formatTemp(maxTemp) + "°", Low: formatTemp(minTemp) + "°", Pop: strconv.Itoa(roundedPop(maxPop)) + "%",
+		}}
+		if daytime != nil {
+			day.description = daytime.Weather[0].Description
+			day.kind = weatherKind(daytime.Weather[0])
+		}
+		days = append(days, day)
+	}
+	return days
+}
+
+func formatForecastDate(at time.Time) string {
+	weekdays := []string{"日", "月", "火", "水", "木", "金", "土"}
+	return at.Format("1/2") + "（" + weekdays[at.Weekday()] + "）"
+}
+
+func outputLocation(location *time.Location) *time.Location {
+	if location == nil {
+		return time.FixedZone("JST", 9*60*60)
+	}
+	return location
 }
 
 func weatherKind(weather domain.Weather) usecasepresenter.WeatherKind {
@@ -162,9 +233,7 @@ func weatherKind(weather domain.Weather) usecasepresenter.WeatherKind {
 func forecastValues(entries []domain.ForecastEntry, location *time.Location) (float64, float64, float64, *domain.ForecastEntry) {
 	maxTemp, minTemp, maxPop := entries[0].Main.Temp, entries[0].Main.Temp, 0.0
 	var daytime *domain.ForecastEntry
-	if location == nil {
-		location = time.FixedZone("JST", 9*60*60)
-	}
+	location = outputLocation(location)
 	dayDistance := time.Duration(1<<63 - 1)
 	for i := range entries {
 		entry := &entries[i]

@@ -14,4 +14,5 @@ type WeatherOutput struct {
 	Day      int
 	Umbrella UmbrellaAdvice
 	Location *time.Location
+	Week     []*domain.Forecast
 }

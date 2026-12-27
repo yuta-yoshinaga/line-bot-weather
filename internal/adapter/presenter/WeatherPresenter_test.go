@@ -12,6 +12,38 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWeatherPresenterWeekReport(t *testing.T) {
+	at := time.Date(2025, 1, 6, 12, 0, 0, 0, time.UTC).Unix()
+	forecast := &domain.Forecast{List: []domain.ForecastEntry{{Dt: at, Main: domain.ForecastMain{Temp: 9.4}, Pop: .4, Weather: []domain.Weather{{ID: 800, Description: "晴れ"}}}}}
+	report := NewWeatherPresenter().GetWeatherReport(&usecasepresenter.WeatherOutput{Name: "大阪府（大阪市）", Week: []*domain.Forecast{forecast, nil}})
+	require.NotNil(t, report.Card)
+	assert.Equal(t, "大阪府（大阪市）の5日間の天気です。\n1/6（月） 晴れ 最高9° 最低9° 降水40%", report.Text)
+	assert.Equal(t, "5日間の天気", report.Card.Title)
+	assert.Equal(t, []usecasepresenter.DayForecast{{Date: "1/6（月）", Kind: usecasepresenter.Sunny, High: "9°", Low: "9°", Pop: "40%"}}, report.Card.Days)
+	failed := NewWeatherPresenter().GetWeatherReport(&usecasepresenter.WeatherOutput{Name: "大阪", Week: []*domain.Forecast{nil}})
+	assert.Equal(t, weatherUnavailableText, failed.Text)
+	assert.Nil(t, failed.Card)
+}
+
+func TestWeatherPresenterWeekReportUsesSharedDailyValues(t *testing.T) {
+	location := time.FixedZone("JST", 9*60*60)
+	makeEntry := func(year int, month time.Month, day, hour int, temp, pop float64, weather []domain.Weather) domain.ForecastEntry {
+		return domain.ForecastEntry{Dt: time.Date(year, month, day, hour, 0, 0, 0, location).Unix(), Main: domain.ForecastMain{Temp: temp}, Pop: pop, Weather: weather}
+	}
+	week := []*domain.Forecast{
+		{List: []domain.ForecastEntry{makeEntry(2026, time.December, 31, 6, 2, .1, []domain.Weather{{ID: 800, Description: "晴れ"}}), makeEntry(2026, time.December, 31, 13, 11, .7, []domain.Weather{{ID: 500, Description: "雨"}})}},
+		{},
+		{List: []domain.ForecastEntry{makeEntry(2027, time.January, 1, 12, 4, .2, nil)}},
+	}
+	report := NewWeatherPresenter().GetWeatherReport(&usecasepresenter.WeatherOutput{Name: "大阪", Location: location, Week: week})
+	require.NotNil(t, report.Card)
+	assert.Equal(t, "大阪の5日間の天気です。\n12/31（木） 雨 最高11° 最低2° 降水70%\n1/1（金） 最高4° 最低4° 降水20%", report.Text)
+	assert.Equal(t, []usecasepresenter.DayForecast{
+		{Date: "12/31（木）", Kind: usecasepresenter.Rain, High: "11°", Low: "2°", Pop: "70%"},
+		{Date: "1/1（金）", Kind: usecasepresenter.Unknown, High: "4°", Low: "4°", Pop: "20%"},
+	}, report.Card.Days)
+}
+
 // TestWeatherPresenter_GetWeatherText GetWeatherTextのテスト
 func TestWeatherPresenter_GetWeatherText(t *testing.T) {
 	t.Run("success", func(t *testing.T) {

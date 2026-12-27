@@ -55,7 +55,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Forecast`, `ForecastEntry`, `ForecastMain`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
 - **`internal/usecase`**: Business logic (`WeatherInteractor`), input structs, repository interface, and repository mock.
 - **`internal/usecase/presenter`**: `WeatherOutput`, `WeatherPresenterIF`, `WeatherReport` and `WeatherCard` for text and card data, and its mock.
-- **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`) and interfaces.
+- **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`), Flex weather-card construction, and interfaces.
 - **`internal/adapter/controller/usecase`**: `WeatherInteractor_mock.go` for controller tests.
 - **`internal/adapter/presenter`**: Formats weather output into reply text (`WeatherPresenter`).
 - **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`), five-minute response cache (`CachedRepository`), and DI wiring (`FactoryMethod.go`).
@@ -66,7 +66,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
 - OpenWeatherMap credentials and request parameters are owned by `OpenWeatherMapRepository`; callers provide coordinates and forecast count.
 - `WeatherInteractor.GetWeather` selects current weather or a forecast for a day from today through four days ahead and computes umbrella advice; the presenter formats the supplied advice and reply text.
-- The LINE reply client has a 10-second default timeout. Guidance replies include location and example-message quick replies. Location replies include quick replies for tomorrow, the day after tomorrow, and umbrella advice; postbacks use the forecast city timezone when available. Group and room text replies require both a recognized place and weather intent. Tests may override the controller's private timeout to exercise timeout handling.
+- The LINE reply client has a 10-second default timeout. Weather replies use a Flex card when card data is available and otherwise use the presenter text. Weather, location, and place replies include quick replies for other supported days, umbrella advice, and the five-day forecast; place postbacks carry the exact place name and location postbacks retain their v1 coordinate format. Weekly forecasts fetch 40 forecast entries once and display up to five local calendar days. A rejected Flex reply (HTTP 400) is retried once as text with the same quick replies. Group and room text replies require both a recognized place and weather intent. Tests may override the controller's private timeout to exercise timeout handling.
 
 ## Testing
 
