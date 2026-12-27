@@ -18,7 +18,17 @@ type WeatherCard struct {
 	Details       []CardItem     // Current-weather detail labels and values.
 	Forecast      []CardItem     // Forecast detail labels and values for a single day.
 	ForecastTitle string         // Heading for the forecast details.
+	Hours         []HourForecast // Three-hour forecast entries.
+	Note          string         // Precipitation start-time note.
 	Days          []DayForecast  // Daily entries for a multi-day forecast card.
+}
+
+// HourForecast contains the formatted conditions for one forecast time.
+type HourForecast struct {
+	Time string      // Local time of the forecast.
+	Kind WeatherKind // Weather category used to choose the icon.
+	Temp string      // Formatted temperature in Celsius.
+	Pop  string      // Formatted precipitation probability.
 }
 
 // DayForecast contains the formatted conditions and precipitation chance for one forecast day.
