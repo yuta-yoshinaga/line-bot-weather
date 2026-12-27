@@ -34,12 +34,26 @@ func TestWeatherInteractor_GetWeather(t *testing.T) {
 				repo.On("GetForecast", tc.input.Lat, tc.input.Lon, 8).Return(forecast).Once()
 			}
 			pre := usecasepresenter.NewWeatherPresenterMock()
-			pre.On("GetWeatherText", tc.wantOutput).Return("reply").Once()
+			pre.On("GetWeatherReport", tc.wantOutput).Return(&usecasepresenter.WeatherReport{Text: "reply"}).Once()
 			assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&tc.input))
 			repo.AssertExpectations(t)
 			pre.AssertExpectations(t)
 		})
 	}
+}
+
+func TestWeatherInteractor_GetWeatherReportReturnsPresenterReport(t *testing.T) {
+	repo := NewOpenWeatherMapRepositoryMock()
+	pre := usecasepresenter.NewWeatherPresenterMock()
+	weather := &domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}
+	want := &usecasepresenter.WeatherReport{Text: "report text", Card: &usecasepresenter.WeatherCard{Title: "今の天気"}}
+	repo.On("GetCurrentWeather", "1", "2").Return(weather).Once()
+	repo.On("GetForecast", "1", "2", 8).Return((*domain.Forecast)(nil)).Once()
+	pre.On("GetWeatherReport", mock.AnythingOfType("*presenter.WeatherOutput")).Return(want).Once()
+	got := NewWeatherInteractor(repo, pre).GetWeatherReport(&WeatherInput{Lat: "1", Lon: "2"})
+	assert.Same(t, want, got)
+	repo.AssertExpectations(t)
+	pre.AssertExpectations(t)
 }
 
 func TestWeatherInteractor_TomorrowFiltersJSTDate(t *testing.T) {
@@ -73,7 +87,7 @@ func TestWeatherInteractor_TomorrowFiltersJSTDate(t *testing.T) {
 		}
 		require.Len(t, filteredEntries, 8, "明日の 0 時から 21 時まで")
 		filtered := &domain.Forecast{List: filteredEntries}
-		pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Day: 1, Forecast: filtered}).Return("tomorrow").Once()
+		pre.On("GetWeatherReport", &usecasepresenter.WeatherOutput{Name: "大阪", Day: 1, Forecast: filtered}).Return(&usecasepresenter.WeatherReport{Text: "tomorrow"}).Once()
 		interactor := NewWeatherInteractor(repo, pre)
 		interactor.now = func() time.Time { return now }
 		assert.Equal(t, "tomorrow", interactor.GetWeather(&WeatherInput{Name: "大阪", Day: 1}))
@@ -88,7 +102,7 @@ func TestWeatherInteractor_TomorrowMissingForecast(t *testing.T) {
 		repo := NewOpenWeatherMapRepositoryMock()
 		repo.On("GetForecast", "", "", 16).Return(forecast).Once()
 		pre := usecasepresenter.NewWeatherPresenterMock()
-		pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Day: 1}).Return("unavailable").Once()
+		pre.On("GetWeatherReport", &usecasepresenter.WeatherOutput{Name: "大阪", Day: 1}).Return(&usecasepresenter.WeatherReport{Text: "unavailable"}).Once()
 		interactor := NewWeatherInteractor(repo, pre)
 		interactor.now = func() time.Time { return time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC) }
 		assert.Equal(t, "unavailable", interactor.GetWeather(&WeatherInput{Name: "大阪", Day: 1, Umbrella: true}))
@@ -127,9 +141,9 @@ func TestWeatherInteractor_DayForecastRange(t *testing.T) {
 			repo := NewOpenWeatherMapRepositoryMock()
 			repo.On("GetForecast", "", "", 8*(day+1)).Return(&domain.Forecast{List: entries}).Once()
 			pre := usecasepresenter.NewWeatherPresenterMock()
-			pre.On("GetWeatherText", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
+			pre.On("GetWeatherReport", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
 				return out.Day == day && out.Forecast != nil && len(out.Forecast.List) == 8
-			})).Return("reply").Once()
+			})).Return(&usecasepresenter.WeatherReport{Text: "reply"}).Once()
 			interactor := NewWeatherInteractor(repo, pre)
 			interactor.now = func() time.Time { return now }
 			assert.Equal(t, "reply", interactor.GetWeather(&WeatherInput{Day: day}))
@@ -175,7 +189,7 @@ func TestWeatherInteractor_UmbrellaAdvice(t *testing.T) {
 				repo.On("GetForecast", "", "", 8).Return(f).Maybe()
 				out = &usecasepresenter.WeatherOutput{Weather: current, Name: "X", Forecast: f, Umbrella: tc.want}
 			}
-			pre.On("GetWeatherText", out).Return("reply").Once()
+			pre.On("GetWeatherReport", out).Return(&usecasepresenter.WeatherReport{Text: "reply"}).Once()
 			in := &WeatherInput{Name: "X", Umbrella: true}
 			if tc.tomorrow {
 				in.Day = 1
@@ -199,7 +213,7 @@ func TestWeatherInteractor_DoesNotMutateCurrentWeather(t *testing.T) {
 	repo.On("GetCurrentWeather", "1", "2").Return(weather).Once()
 	repo.On("GetForecast", "1", "2", 8).Return((*domain.Forecast)(nil)).Once()
 	pre := usecasepresenter.NewWeatherPresenterMock()
-	pre.On("GetWeatherText", mock.AnythingOfType("*presenter.WeatherOutput")).Return("reply").Once()
+	pre.On("GetWeatherReport", mock.AnythingOfType("*presenter.WeatherOutput")).Return(&usecasepresenter.WeatherReport{Text: "reply"}).Once()
 	assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&WeatherInput{Name: "別名", Lat: "1", Lon: "2"}))
 	assert.Equal(t, before, *weather)
 }
@@ -210,9 +224,9 @@ func TestWeatherInteractor_UmbrellaNeededFromCurrentWeatherWithoutForecast(t *te
 	repo.On("GetCurrentWeather", "1", "2").Return(current).Once()
 	repo.On("GetForecast", "1", "2", 8).Return((*domain.Forecast)(nil)).Once()
 	pre := usecasepresenter.NewWeatherPresenterMock()
-	pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{
+	pre.On("GetWeatherReport", &usecasepresenter.WeatherOutput{
 		Weather: current, Name: "", Forecast: nil, Umbrella: usecasepresenter.UmbrellaNeeded,
-	}).Return("reply").Once()
+	}).Return(&usecasepresenter.WeatherReport{Text: "reply"}).Once()
 
 	assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&WeatherInput{Lat: "1", Lon: "2", Umbrella: true}))
 	repo.AssertExpectations(t)
@@ -257,9 +271,9 @@ func TestWeatherInteractor_LocalDateForecastAndNameFallback(t *testing.T) {
 				if tc.offset != nil {
 					wantLocation = location
 				}
-				pre.On("GetWeatherText", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
+				pre.On("GetWeatherReport", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
 					return out.Name == tc.wantName && out.Location != nil && sameLocationOffset(out.Location, wantLocation) && len(out.Forecast.List) == 8 && time.Unix(out.Forecast.List[0].Dt, 0).In(wantLocation).Day() == now.In(wantLocation).Day()+day
-				})).Return("reply").Once()
+				})).Return(&usecasepresenter.WeatherReport{Text: "reply"}).Once()
 				interactor := NewWeatherInteractor(repo, pre)
 				interactor.now = func() time.Time { return now }
 				assert.Equal(t, "reply", interactor.GetWeather(&WeatherInput{Day: day, LocalDate: true, Name: tc.inputName}))
@@ -276,4 +290,19 @@ func sameLocationOffset(a, b *time.Location) bool {
 	_, aOffset := time.Unix(0, 0).In(a).Zone()
 	_, bOffset := time.Unix(0, 0).In(b).Zone()
 	return aOffset == bOffset
+}
+
+func TestWeatherInteractorWeekFetchesFortyAndUsesLocalDays(t *testing.T) {
+	repo := NewOpenWeatherMapRepositoryMock()
+	forecast := &domain.Forecast{}
+	repo.On("GetForecast", "1", "2", 40).Return(forecast).Once()
+	pre := usecasepresenter.NewWeatherPresenterMock()
+	pre.On("GetWeatherReport", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
+		return out.Weather == nil && out.Forecast == nil && out.Week != nil && len(out.Week) == 0
+	})).Return(&usecasepresenter.WeatherReport{Text: "week"}).Once()
+	i := NewWeatherInteractor(repo, pre)
+	i.now = func() time.Time { return time.Date(2025, 12, 31, 22, 0, 0, 0, time.UTC) }
+	assert.Equal(t, "week", i.GetWeather(&WeatherInput{Name: "X", Lat: "1", Lon: "2", Week: true, Umbrella: true}))
+	repo.AssertExpectations(t)
+	pre.AssertExpectations(t)
 }

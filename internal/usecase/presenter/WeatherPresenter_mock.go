@@ -19,3 +19,8 @@ func NewWeatherPresenterMock() *WeatherPresenterMock {
 func (mock *WeatherPresenterMock) GetWeatherText(output *WeatherOutput) string {
 	return mock.Called(output).Get(0).(string)
 }
+
+// GetWeatherReport 天気予報レポート取得
+func (mock *WeatherPresenterMock) GetWeatherReport(output *WeatherOutput) *WeatherReport {
+	return mock.Called(output).Get(0).(*WeatherReport)
+}

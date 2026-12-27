@@ -28,6 +28,14 @@ func NewWeatherInteractor(repository OpenWeatherMapRepositoryIF, presenter prese
 
 // GetWeather 天気情報取得メソッド
 func (weatherInteractor WeatherInteractor) GetWeather(input *WeatherInput) string {
+	return weatherInteractor.GetWeatherReport(input).Text
+}
+
+// GetWeatherReport 天気情報と返信データを取得する。
+func (weatherInteractor WeatherInteractor) GetWeatherReport(input *WeatherInput) *presenter.WeatherReport {
+	if input.Week {
+		return weatherInteractor.getWeekWeather(input)
+	}
 	if input.Day >= 1 && input.Day <= 4 {
 		return weatherInteractor.getDayWeather(input)
 	}
@@ -46,10 +54,37 @@ func (weatherInteractor WeatherInteractor) GetWeather(input *WeatherInput) strin
 	if input.Umbrella && weatherOutput.Weather != nil && len(weatherOutput.Weather.Weather) > 0 {
 		weatherOutput.Umbrella = umbrellaAdvice(weatherOutput.Weather, weatherOutput.Forecast)
 	}
-	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
+	return weatherInteractor.presenter.GetWeatherReport(weatherOutput)
 }
 
-func (weatherInteractor WeatherInteractor) getDayWeather(input *WeatherInput) string {
+func (weatherInteractor WeatherInteractor) getWeekWeather(input *WeatherInput) *presenter.WeatherReport {
+	forecast := weatherInteractor.repository.GetForecast(input.Lat, input.Lon, 40)
+	location := jst
+	if input.LocalDate && forecast != nil && forecast.City.Timezone != nil {
+		location = time.FixedZone("forecast", *forecast.City.Timezone)
+	}
+	output := &presenter.WeatherOutput{Name: input.Name, Location: location}
+	if output.Name == "" && forecast != nil {
+		output.Name = forecast.City.Name
+	}
+	if output.Name == "" {
+		output.Name = "送信された場所"
+	}
+	output.Week = make([]*domain.Forecast, 0, 5)
+	now := weatherInteractor.now()
+	// 夜は今日の予報が残っていないので、明日から数えて 5 日分にする
+	for day := 0; day <= 5 && len(output.Week) < 5; day++ {
+		if daily := dayForecast(forecast, now, day, location); daily != nil {
+			output.Week = append(output.Week, daily)
+			if len(output.Week) == 1 && day == 0 {
+				output.WeekFromToday = true
+			}
+		}
+	}
+	return weatherInteractor.presenter.GetWeatherReport(output)
+}
+
+func (weatherInteractor WeatherInteractor) getDayWeather(input *WeatherInput) *presenter.WeatherReport {
 	weatherOutput := new(presenter.WeatherOutput)
 	weatherOutput.Day = input.Day
 	weatherOutput.Name = input.Name
@@ -72,7 +107,7 @@ func (weatherInteractor WeatherInteractor) getDayWeather(input *WeatherInput) st
 	if input.Umbrella && weatherOutput.Forecast != nil {
 		weatherOutput.Umbrella = umbrellaAdvice(nil, weatherOutput.Forecast)
 	}
-	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
+	return weatherInteractor.presenter.GetWeatherReport(weatherOutput)
 }
 
 // dayForecast は指定日の現地時刻に当たる予報だけを返す。
