@@ -1,3 +1,4 @@
+// Package usecase provides test doubles for controller dependencies.
 package usecase
 
 import (
@@ -7,23 +8,23 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// WeatherInteractorMock WeatherInteractorクラスのモック
+// WeatherInteractorMock is a mock implementation of the weather interactor interface.
 type WeatherInteractorMock struct {
 	mock.Mock
 }
 
-// NewWeatherInteractorMock コンストラクタ
+// NewWeatherInteractorMock creates an interactor mock for use in tests.
 func NewWeatherInteractorMock() *WeatherInteractorMock {
 	weatherInteractorMock := new(WeatherInteractorMock)
 	return weatherInteractorMock
 }
 
-// GetWeather 天気情報取得メソッド
+// GetWeather returns the configured reply text.
 func (mock *WeatherInteractorMock) GetWeather(input *usecase.WeatherInput) string {
 	return mock.Called(input).Get(0).(string)
 }
 
-// GetWeatherReport 天気予報レポート取得
+// GetWeatherReport returns the report configured in the mock expectation.
 func (mock *WeatherInteractorMock) GetWeatherReport(input *usecase.WeatherInput) *usecasepresenter.WeatherReport {
 	return mock.Called(input).Get(0).(*usecasepresenter.WeatherReport)
 }

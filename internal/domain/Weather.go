@@ -1,14 +1,14 @@
 package domain
 
-// Weather more info Weather condition codes)
+// Weather describes a weather condition using its API condition code and text.
 type Weather struct {
-	ID          int    `json:"id"`          // Weather condition id
-	Main        string `json:"main"`        // Group of weather parameters (Rain, Snow, Extreme etc.)
-	Description string `json:"description"` // Weather condition within the group. You can get the output in your language. Learn more
-	Icon        string `json:"icon"`        // Weather icon id
+	ID          int    `json:"id"`          // Numeric weather condition code.
+	Main        string `json:"main"`        // Broad condition group, such as Rain or Snow.
+	Description string `json:"description"` // Localized description of the condition.
+	Icon        string `json:"icon"`        // Weather API icon identifier.
 }
 
-// IsRainOrSnow は天気 ID が雨または雪の範囲かを返す。
+// IsRainOrSnow reports whether the condition ID represents rain or snow.
 func (weather Weather) IsRainOrSnow() bool {
 	return weather.ID >= 200 && weather.ID <= 699
 }

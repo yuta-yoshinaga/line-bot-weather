@@ -138,6 +138,8 @@ cmd/server → internal/infrastructure → internal/adapter → internal/usecase
 | `internal/usecase` | 天気を取得する処理 |
 | `internal/domain` | 天気のデータ構造 |
 
+Go のコードの説明は [godoc](https://yuta-yoshinaga.github.io/line-bot-weather/) にあります。`develop` にマージするたびに更新されます。公開する名前には、godoc 用のコメントを英語で付けてください。
+
 ツールのバージョン、テスト方針、コミットの決まりは [`CLAUDE.md`](CLAUDE.md) にあります。
 
 ## デプロイ

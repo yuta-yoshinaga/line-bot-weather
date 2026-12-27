@@ -1,58 +1,58 @@
 package presenter
 
-// WeatherReport は天気の返信文とカード用データをまとめる。
+// WeatherReport contains the reply text and optional structured card data.
 type WeatherReport struct {
-	Text string
-	Card *WeatherCard
+	Text string       // Plain-text reply suitable for sending when card data is unavailable.
+	Card *WeatherCard // Structured weather-card data, or nil when no card can be built.
 }
 
-// WeatherCard は天気カードに表示する情報を表す。
+// WeatherCard contains the title, conditions, advice, and forecast details shown on a weather card.
 type WeatherCard struct {
-	Title         string
-	Place         string
-	Answer        string
-	Umbrella      UmbrellaAdvice
-	Kind          WeatherKind
-	Condition     string
-	Temp          string
-	Details       []CardItem
-	Forecast      []CardItem
-	ForecastTitle string
-	Days          []DayForecast
+	Title         string         // Card heading.
+	Place         string         // Location name displayed on the card.
+	Answer        string         // Umbrella advice text; empty when it was not requested.
+	Umbrella      UmbrellaAdvice // Umbrella advice behind Answer.
+	Kind          WeatherKind    // Weather category used to choose the card appearance.
+	Condition     string         // Localized condition description.
+	Temp          string         // Formatted current temperature; empty for forecasts.
+	Details       []CardItem     // Current-weather detail labels and values.
+	Forecast      []CardItem     // Forecast detail labels and values for a single day.
+	ForecastTitle string         // Heading for the forecast details.
+	Days          []DayForecast  // Daily entries for a multi-day forecast card.
 }
 
-// DayForecast は週間カードに表示する 1 日分の予報。
+// DayForecast contains the formatted conditions and precipitation chance for one forecast day.
 type DayForecast struct {
-	Date string
-	Kind WeatherKind
-	High string
-	Low  string
-	Pop  string
+	Date string      // Text that names the day, such as a date or 今日これから.
+	Kind WeatherKind // Weather category used to choose the day's icon.
+	High string      // Formatted daily high temperature in Celsius.
+	Low  string      // Formatted daily low temperature in Celsius.
+	Pop  string      // Formatted precipitation probability as a percentage.
 }
 
-// CardItem はカードのラベルと値を表す。
+// CardItem pairs a display label with its formatted value.
 type CardItem struct{ Label, Value string }
 
-// WeatherKind は天気の見た目の種類を表す。
+// WeatherKind identifies the weather category used to select a card icon.
 type WeatherKind int
 
 const (
-	// Unknown は判定できない天気。
+	// Unknown represents a condition that does not match a supported category.
 	Unknown WeatherKind = iota
-	// Thunder は雷。
+	// Thunder represents a thunderstorm.
 	Thunder
-	// Rain は雨。
+	// Rain represents rain.
 	Rain
-	// Snow は雪。
+	// Snow represents snow.
 	Snow
-	// Fog は霧。
+	// Fog represents fog or mist.
 	Fog
-	// Sunny は晴れ。
+	// Sunny represents sunny daytime conditions.
 	Sunny
-	// ClearNight は夜の晴れ。
+	// ClearNight represents clear nighttime conditions.
 	ClearNight
-	// PartlyCloudy は一部曇り。
+	// PartlyCloudy represents partly cloudy conditions.
 	PartlyCloudy
-	// Cloudy は曇り。
+	// Cloudy represents cloudy conditions.
 	Cloudy
 )

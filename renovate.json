@@ -20,9 +20,9 @@
     },
     {
       "customType": "regex",
-      "description": "Go tools installed by a workflow",
+      "description": "Go tools that a workflow installs or runs",
       "managerFilePatterns": ["/^\\.github/workflows/.+\\.yml$/"],
-      "matchStrings": ["go install (?<depName>golang\\.org/x/tools)/\\S+@(?<currentValue>v[0-9.]+)"],
+      "matchStrings": ["go (?:install|run) (?<depName>golang\\.org/x/tools|go\\.abhg\\.dev/doc2go)(?:/\\S+)?@(?<currentValue>v[0-9.]+)"],
       "datasourceTemplate": "go"
     }
   ],

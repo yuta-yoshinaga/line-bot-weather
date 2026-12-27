@@ -1,3 +1,4 @@
+// Package main starts the HTTP server after validating its required environment variables.
 package main
 
 import (

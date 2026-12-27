@@ -1,3 +1,4 @@
+// Package openweathermap retrieves and caches weather data from OpenWeatherMap.
 package openweathermap
 
 import (
@@ -15,14 +16,15 @@ import (
 
 const openWeatherMapClientTimeout = 5 * time.Second
 
-// OpenWeatherMapRepository 天気情報取得リポジトリ
+// OpenWeatherMapRepository retrieves current conditions and forecasts from the configured API.
 type OpenWeatherMapRepository struct {
 	weatherURL string
 	appid      string
 	client     *http.Client
 }
 
-// NewOpenWeatherMapRepository コンストラクタ
+// NewOpenWeatherMapRepository creates a repository using the current-weather URL and the API key.
+// The path must end in /weather, because the forecast URL is derived from it.
 func NewOpenWeatherMapRepository(weatherURL, appid string) *OpenWeatherMapRepository {
 	openWeatherMapRepository := new(OpenWeatherMapRepository)
 	openWeatherMapRepository.weatherURL = weatherURL
@@ -31,7 +33,7 @@ func NewOpenWeatherMapRepository(weatherURL, appid string) *OpenWeatherMapReposi
 	return openWeatherMapRepository
 }
 
-// GetCurrentWeather 天気情報取得メソッド
+// GetCurrentWeather returns current conditions in Celsius for the coordinates, or nil on failure.
 func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(lat, lon string) *domain.CurrentWeather {
 	currentWeather := new(domain.CurrentWeather)
 	resp, err := openWeatherMapRepository.get(openWeatherMapRepository.query(lat, lon, 0))
@@ -51,7 +53,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(lat, 
 	return currentWeather
 }
 
-// GetForecast 3時間ごとの天気予報取得メソッド
+// GetForecast returns up to count three-hour forecast entries in Celsius, or nil on failure.
 func (openWeatherMapRepository OpenWeatherMapRepository) GetForecast(lat, lon string, count int) *domain.Forecast {
 	parsedURL, err := url.Parse(openWeatherMapRepository.weatherURL)
 	if err != nil {

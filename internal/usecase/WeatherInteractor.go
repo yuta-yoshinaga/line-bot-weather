@@ -10,14 +10,14 @@ import (
 // Render は UTC で動き、tzdata に頼らないため固定オフセットを使う。
 var jst = time.FixedZone("JST", 9*60*60)
 
-// WeatherInteractor 天気情報取得ユースケースインタラクター
+// WeatherInteractor retrieves weather data and builds a report for the requested period.
 type WeatherInteractor struct {
 	repository OpenWeatherMapRepositoryIF
 	presenter  presenter.WeatherPresenterIF
 	now        func() time.Time
 }
 
-// NewWeatherInteractor コンストラクタ
+// NewWeatherInteractor creates an interactor using the supplied repository and presenter.
 func NewWeatherInteractor(repository OpenWeatherMapRepositoryIF, presenter presenter.WeatherPresenterIF) *WeatherInteractor {
 	weatherInteractor := new(WeatherInteractor)
 	weatherInteractor.repository = repository
@@ -26,12 +26,13 @@ func NewWeatherInteractor(repository OpenWeatherMapRepositoryIF, presenter prese
 	return weatherInteractor
 }
 
-// GetWeather 天気情報取得メソッド
+// GetWeather returns the reply text for the requested current weather or forecast.
 func (weatherInteractor WeatherInteractor) GetWeather(input *WeatherInput) string {
 	return weatherInteractor.GetWeatherReport(input).Text
 }
 
-// GetWeatherReport 天気情報と返信データを取得する。
+// GetWeatherReport retrieves current weather or a forecast up to four days ahead, or five days when requested.
+// Forecast dates use JST unless LocalDate is set and the API provides a location offset.
 func (weatherInteractor WeatherInteractor) GetWeatherReport(input *WeatherInput) *presenter.WeatherReport {
 	if input.Week {
 		return weatherInteractor.getWeekWeather(input)
