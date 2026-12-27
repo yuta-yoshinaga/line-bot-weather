@@ -31,7 +31,7 @@ LINE のトークでメッセージを送ります。
 
 ### 必要なもの
 
-- [Go](https://go.dev/) 1.20 以降
+- [Go](https://go.dev/) 1.27 以降
 - OpenWeatherMap の API キー
 - [LINE Developers](https://developers.line.biz/) の Messaging API チャネル（LINE から使う場合）
 
