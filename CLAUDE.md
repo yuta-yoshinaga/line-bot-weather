@@ -52,7 +52,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 
 `cmd/server` -> `internal/infrastructure` -> `internal/adapter` -> `internal/usecase` -> `internal/domain`
 
-- **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
+- **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Forecast`, `ForecastEntry`, `ForecastMain`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
 - **`internal/usecase`**: Business logic (`WeatherInteractor`), input structs, repository interface, and repository mock.
 - **`internal/usecase/presenter`**: `WeatherOutput`, `WeatherPresenterIF`, and its mock.
 - **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`) and interfaces.
