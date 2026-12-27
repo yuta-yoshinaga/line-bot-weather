@@ -70,6 +70,8 @@ curl http://localhost:8080/          # 東京の天気
 | `/callback` | LINE の Webhook。署名が正しくないリクエストは 400 で拒否する |
 | `/healthz` | ヘルスチェック。天気 API は呼ばない |
 
+上記以外のパスへのリクエストは 404 を返します。
+
 LINE から使うには、LINE Developers で Webhook URL に `https://<公開したホスト>/callback` を設定し、Webhook の利用をオンにします。
 
 ## 開発
