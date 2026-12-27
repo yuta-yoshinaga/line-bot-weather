@@ -1,5 +1,5 @@
-github.com/line/line-bot-sdk-go v7.8.0+incompatible h1:Uf9/OxV0zCVfqyvwZPH8CrdiHXXmMRa/L91G3btQblQ=
-github.com/line/line-bot-sdk-go v7.8.0+incompatible/go.mod h1:0RjLjJEAU/3GIcHkC3av6O4jInAbt25nnZVmOFUgDBg=
+github.com/line/line-bot-sdk-go/v8 v8.24.0 h1:Q7O2cBgQcSMclmq/JXqP7/qR6qBXDtyoXgzdKxGC918=
+github.com/line/line-bot-sdk-go/v8 v8.24.0/go.mod h1:WCVmO0tLqNcNZMu3Vldsg6CgXikjVOkzgZzWDENJ+Zo=
 github.com/stretchr/objx v0.9.0 h1:+EFflNBnOG5nNwSw4GXXVbVnfc0zU09GwtoV+orkgOc=
 github.com/stretchr/objx v0.9.0/go.mod h1:xSzHnPHkdEv7vtgdQej8atlCuU1mdX+ELge8bn0hCsE=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=

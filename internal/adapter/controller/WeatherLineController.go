@@ -1,15 +1,18 @@
 package controller
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
+	"github.com/line/line-bot-sdk-go/v8/linebot/messaging_api"
+	"github.com/line/line-bot-sdk-go/v8/linebot/webhook"
 
-	"github.com/line/line-bot-sdk-go/linebot"
+	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
 )
 
 const weatherLineUsageGuidance = "都道府県名（例: 大阪）か位置情報を送ると、その場所の天気をお知らせします。"
@@ -19,7 +22,7 @@ type WeatherLineController struct {
 	WeatherController
 	ChannelSecret string
 	ChannelToken  string
-	clientOptions []linebot.ClientOption
+	clientOptions []messaging_api.MessagingApiAPIOption
 }
 
 // NewWeatherLineController コンストラクタ
@@ -34,32 +37,35 @@ func NewWeatherLineController(interactor usecase.WeatherInteractorIF, Appid stri
 
 // GetWeatherLine 天気情報取得メソッド
 func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWriter, r *http.Request) {
-	bot, err := linebot.New(
-		weatherController.ChannelSecret,
-		weatherController.ChannelToken,
-		weatherController.clientOptions...,
-	)
-	if err != nil {
-		log.Fatal(err)
+	if weatherController.ChannelSecret == "" || weatherController.ChannelToken == "" {
+		log.Print("LINE channel secret or token is not set")
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
-	events, err := bot.ParseRequest(r)
+	bot, err := messaging_api.NewMessagingApiAPI(weatherController.ChannelToken, weatherController.clientOptions...)
 	if err != nil {
-		if err == linebot.ErrInvalidSignature {
-			w.WriteHeader(400)
+		log.Print(err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	callback, err := webhook.ParseRequest(weatherController.ChannelSecret, r)
+	if err != nil {
+		if errors.Is(err, webhook.ErrInvalidSignature) {
+			w.WriteHeader(http.StatusBadRequest)
 		} else {
-			w.WriteHeader(500)
+			w.WriteHeader(http.StatusInternalServerError)
 		}
 		return
 	}
-	for _, event := range events {
+	for _, event := range callback.Events {
 		input := new(usecase.WeatherInput)
 		input.Appid = weatherController.Appid
-		fmt.Println("LINE event:", event.Type)
-		if event.Type == linebot.EventTypeMessage {
-			switch message := event.Message.(type) {
-			case *linebot.TextMessage:
-				fmt.Println("LINE message:", linebot.MessageTypeText)
-				if event.ReplyToken == "00000000000000000000000000000000" {
+		fmt.Println("LINE event:", event.GetType())
+		if messageEvent, ok := event.(webhook.MessageEvent); ok {
+			switch message := messageEvent.Message.(type) {
+			case webhook.TextMessageContent:
+				fmt.Println("LINE message: text")
+				if messageEvent.ReplyToken == "00000000000000000000000000000000" {
 					continue
 				}
 				input.City = getCityNameASCII(message.Text)
@@ -67,22 +73,40 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 				if input.City != "" {
 					reply = weatherController.interactor.GetCurrentWeather(input)
 				}
-				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(reply)).Do(); err != nil {
-					log.Print(err)
-				}
-			case *linebot.LocationMessage:
-				fmt.Println("LINE message:", linebot.MessageTypeLocation)
-				if event.ReplyToken == "00000000000000000000000000000000" {
+				replyText(bot, messageEvent.ReplyToken, reply)
+			case webhook.LocationMessageContent:
+				fmt.Println("LINE message: location")
+				if messageEvent.ReplyToken == "00000000000000000000000000000000" {
 					continue
 				}
 				input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
 				input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
-				if _, err = bot.ReplyMessage(event.ReplyToken, linebot.NewTextMessage(weatherController.interactor.GetCurrentWeather(input))).Do(); err != nil {
-					log.Print(err)
-				}
+				reply := weatherController.interactor.GetCurrentWeather(input)
+				replyText(bot, messageEvent.ReplyToken, reply)
 			}
 		}
 	}
+}
+
+// replyText は、テキストを返信する
+// 失敗したときのログには、LINE の応答本文を丸ごと残さず、状態コードとエラーの説明だけを残す
+func replyText(bot *messaging_api.MessagingApiAPI, replyToken string, text string) {
+	res, _, err := bot.ReplyMessageWithHttpInfo(&messaging_api.ReplyMessageRequest{
+		ReplyToken: replyToken,
+		Messages:   []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: text}},
+	})
+	if err == nil {
+		return
+	}
+	if res == nil {
+		log.Print("LINE reply failed: ", err)
+		return
+	}
+	var body struct {
+		Message string `json:"message"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&body)
+	log.Printf("LINE reply failed: status %d: %s", res.StatusCode, body.Message)
 }
 
 func getCityNameASCII(text string) string {
