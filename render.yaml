@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+#
+# Render の今の設定の記録。このファイルを置いても、Render の設定は変わらない。
+# Render で Blueprint として取り込まないこと。同じ名前のサービスを作ったり、設定を上書きしたりする恐れがある。
+# 設定を変えるときは Render の画面か CLI で変え、このファイルも合わせる。
+services:
+  # 開発環境
+  - type: web
+    name: line-bot-weather-dev
+    runtime: go
+    plan: free
+    region: oregon
+    branch: develop
+    autoDeployTrigger: checksPass
+    buildCommand: go build -tags netgo -ldflags '-s -w' -o app ./cmd/server
+    startCommand: ./app
+    healthCheckPath: /healthz
+    envVars: &envVars
+      # 値はここに書かず、Render の画面で設定する
+      - key: APPID
+        sync: false
+      - key: WEATHER_URL
+        sync: false
+      - key: CHANNEL_SECRET
+        sync: false
+      - key: CHANNEL_TOKEN
+        sync: false
+
+  # 本番環境
+  - type: web
+    name: line-bot-weather
+    runtime: go
+    plan: free
+    region: oregon
+    branch: master
+    autoDeployTrigger: checksPass
+    buildCommand: go build -tags netgo -ldflags '-s -w' -o app ./cmd/server
+    startCommand: ./app
+    healthCheckPath: /healthz
+    envVars: *envVars
