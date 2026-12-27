@@ -55,24 +55,40 @@ func (weatherInteractor WeatherInteractor) getDayWeather(input *WeatherInput) st
 	weatherOutput.Name = input.Name
 	// 0 時に聞かれても対象日の 21 時まで届く件数。無料の予報は 40 件まで。
 	forecast := weatherInteractor.repository.GetForecast(input.Lat, input.Lon, 8*(input.Day+1))
-	weatherOutput.Forecast = dayForecast(forecast, weatherInteractor.now(), input.Day)
+	location := jst
+	if input.LocalDate && forecast != nil && forecast.City.Timezone != nil {
+		location = time.FixedZone("forecast", *forecast.City.Timezone)
+	}
+	if input.LocalDate {
+		weatherOutput.Location = location
+	}
+	if weatherOutput.Name == "" && forecast != nil {
+		weatherOutput.Name = forecast.City.Name
+	}
+	if weatherOutput.Name == "" {
+		weatherOutput.Name = "送信された場所"
+	}
+	weatherOutput.Forecast = dayForecast(forecast, weatherInteractor.now(), input.Day, location)
 	if input.Umbrella && weatherOutput.Forecast != nil {
 		weatherOutput.Umbrella = umbrellaAdvice(nil, weatherOutput.Forecast)
 	}
 	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
 }
 
-// dayForecast は指定日の日本時間に当たる予報だけを返す。
-func dayForecast(forecast *domain.Forecast, now time.Time, day int) *domain.Forecast {
+// dayForecast は指定日の現地時刻に当たる予報だけを返す。
+func dayForecast(forecast *domain.Forecast, now time.Time, day int, location *time.Location) *domain.Forecast {
 	if forecast == nil || len(forecast.List) == 0 {
 		return nil
 	}
-	today := now.In(jst)
-	start := time.Date(today.Year(), today.Month(), today.Day()+day, 0, 0, 0, 0, jst)
+	if location == nil {
+		location = jst
+	}
+	today := now.In(location)
+	start := time.Date(today.Year(), today.Month(), today.Day()+day, 0, 0, 0, 0, location)
 	end := start.AddDate(0, 0, 1)
 	filtered := make([]domain.ForecastEntry, 0, 8)
 	for _, entry := range forecast.List {
-		at := time.Unix(entry.Dt, 0).In(jst)
+		at := time.Unix(entry.Dt, 0).In(location)
 		if !at.Before(start) && at.Before(end) {
 			filtered = append(filtered, entry)
 		}

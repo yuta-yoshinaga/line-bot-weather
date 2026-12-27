@@ -172,3 +172,13 @@ func TestWeatherPresenter_UmbrellaAdviceText(t *testing.T) {
 		}
 	}
 }
+
+func TestWeatherPresenter_UsesLocationForDaytimeAndDate(t *testing.T) {
+	location := time.FixedZone("UTC-5", -5*60*60)
+	entries := []domain.ForecastEntry{
+		{Dt: time.Date(2025, 12, 29, 16, 0, 0, 0, time.UTC).Unix(), Main: domain.ForecastMain{Temp: 3}, Weather: []domain.Weather{{Description: "朝"}}},
+		{Dt: time.Date(2025, 12, 29, 17, 0, 0, 0, time.UTC).Unix(), Main: domain.ForecastMain{Temp: 9}, Weather: []domain.Weather{{Description: "昼"}}},
+	}
+	out := &usecasepresenter.WeatherOutput{Name: "場所", Day: 2, Location: location, Forecast: &domain.Forecast{List: entries}}
+	assert.Equal(t, "明後日（12月29日）の場所の昼の天気は昼、最高気温は9°、最低気温は3°、降水確率は最大0%です。", NewWeatherPresenter().GetWeatherText(out))
+}

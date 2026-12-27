@@ -60,15 +60,18 @@ func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.W
 	maxTemp, minTemp, maxPop := output.Forecast.List[0].Main.Temp, output.Forecast.List[0].Main.Temp, 0.0
 	var daytime *domain.ForecastEntry
 	dayDistance := time.Duration(1<<63 - 1)
-	jst := time.FixedZone("JST", 9*60*60)
+	location := output.Location
+	if location == nil {
+		location = time.FixedZone("JST", 9*60*60)
+	}
 	for i := range output.Forecast.List {
 		entry := output.Forecast.List[i]
 		maxTemp, minTemp, maxPop = max(maxTemp, entry.Main.Temp), min(minTemp, entry.Main.Temp), max(maxPop, entry.Pop)
 		if len(entry.Weather) == 0 {
 			continue
 		}
-		at := time.Unix(entry.Dt, 0).In(jst)
-		distance := at.Sub(time.Date(at.Year(), at.Month(), at.Day(), 12, 0, 0, 0, jst))
+		at := time.Unix(entry.Dt, 0).In(location)
+		distance := at.Sub(time.Date(at.Year(), at.Month(), at.Day(), 12, 0, 0, 0, location))
 		if distance < 0 {
 			distance = -distance
 		}
@@ -82,7 +85,7 @@ func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.W
 		if output.Day == 2 {
 			dayName = "明後日"
 		}
-		at := time.Unix(output.Forecast.List[0].Dt, 0).In(jst)
+		at := time.Unix(output.Forecast.List[0].Dt, 0).In(location)
 		dayName += "（" + strconv.Itoa(int(at.Month())) + "月" + strconv.Itoa(at.Day()) + "日）"
 	}
 	text := dayName + "の" + output.Name + "の"

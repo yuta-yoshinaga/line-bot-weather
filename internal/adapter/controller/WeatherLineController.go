@@ -112,6 +112,31 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 			log.Print("LINE event processing panicked")
 		}
 	}()
+	if postbackEvent, ok := event.(webhook.PostbackEvent); ok {
+		if postbackEvent.ReplyToken == "00000000000000000000000000000000" {
+			return
+		}
+		if postbackEvent.Postback == nil {
+			log.Print("LINE postback: unsupported data")
+			return
+		}
+		input, valid := parseLocationPostback(postbackEvent.Postback.Data)
+		if !valid {
+			log.Print("LINE postback: unsupported data")
+			return
+		}
+		kind := "location-now"
+		switch input.Day {
+		case 1:
+			kind = "location-tomorrow"
+		case 2:
+			kind = "location-day2"
+		}
+		quickReply := locationQuickReply(input.Lat, input.Lon)
+		ok := replyText(bot, postbackEvent.ReplyToken, weatherController.interactor.GetWeather(&input), quickReply)
+		logReply(kind, ok, postbackEvent.DeliveryContext)
+		return
+	}
 	fmt.Println("LINE event:", event.GetType())
 	messageEvent, ok := event.(webhook.MessageEvent)
 	if !ok {
@@ -134,8 +159,8 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		if shouldGetWeather {
 			reply = weatherController.interactor.GetWeather(input)
 		}
-		ok := replyText(bot, messageEvent.ReplyToken, reply)
-		logReply(kind, ok, messageEvent)
+		ok := replyText(bot, messageEvent.ReplyToken, reply, nil)
+		logReply(kind, ok, messageEvent.DeliveryContext)
 	case webhook.LocationMessageContent:
 		fmt.Println("LINE message: location")
 		if messageEvent.ReplyToken == "00000000000000000000000000000000" {
@@ -143,13 +168,14 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		}
 		input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
 		input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
-		ok := replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetWeather(input))
-		logReply("location", ok, messageEvent)
+		quickReply := locationQuickReply(input.Lat, input.Lon)
+		ok := replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetWeather(input), quickReply)
+		logReply("location", ok, messageEvent.DeliveryContext)
 	}
 }
 
-func logReply(kind string, ok bool, event webhook.MessageEvent) {
-	log.Printf("LINE reply: kind=%s ok=%t redelivery=%t", kind, ok, event.DeliveryContext != nil && event.DeliveryContext.IsRedelivery)
+func logReply(kind string, ok bool, delivery *webhook.DeliveryContext) {
+	log.Printf("LINE reply: kind=%s ok=%t redelivery=%t", kind, ok, delivery != nil && delivery.IsRedelivery)
 }
 
 // weatherLineReply は受信文から天気取得の要否と固定返信を決める。
@@ -176,10 +202,10 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 
 // replyText は、テキストを返信する
 // 失敗したときのログには、LINE の応答本文を丸ごと残さず、状態コードとエラーの説明だけを残す
-func replyText(bot *messaging_api.MessagingApiAPI, replyToken string, text string) bool {
+func replyText(bot *messaging_api.MessagingApiAPI, replyToken string, text string, quickReply *messaging_api.QuickReply) bool {
 	res, _, err := bot.ReplyMessageWithHttpInfo(&messaging_api.ReplyMessageRequest{
 		ReplyToken: replyToken,
-		Messages:   []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: text}},
+		Messages:   []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: text, QuickReply: quickReply}},
 	})
 	if err == nil {
 		return true
@@ -194,4 +220,16 @@ func replyText(bot *messaging_api.MessagingApiAPI, replyToken string, text strin
 	_ = json.NewDecoder(res.Body).Decode(&body)
 	log.Printf("LINE reply failed: status %d: %s", res.StatusCode, body.Message)
 	return false
+}
+
+func locationQuickReply(lat, lon string) *messaging_api.QuickReply {
+	items := make([]messaging_api.QuickReplyItem, 0, 3)
+	for _, button := range []struct {
+		label, display string
+		day            int
+		umbrella       bool
+	}{{"明日", "明日の天気", 1, false}, {"明後日", "明後日の天気", 2, false}, {"傘いる？", "傘いる？", 0, true}} {
+		items = append(items, messaging_api.QuickReplyItem{Type: "action", Action: &messaging_api.PostbackAction{Label: button.label, Data: makeLocationPostback(lat, lon, button.day, button.umbrella), DisplayText: button.display}})
+	}
+	return &messaging_api.QuickReply{Items: items}
 }

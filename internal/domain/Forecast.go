@@ -2,7 +2,14 @@ package domain
 
 // Forecast 3時間ごとの天気予報
 type Forecast struct {
+	City City            `json:"city"`
 	List []ForecastEntry `json:"list"`
+}
+
+// City 予報地点情報
+type City struct {
+	Name     string `json:"name"`
+	Timezone *int   `json:"timezone"`
 }
 
 // ForecastEntry 3時間ごとの予報データ

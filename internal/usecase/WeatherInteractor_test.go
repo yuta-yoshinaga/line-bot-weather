@@ -119,7 +119,7 @@ func TestWeatherInteractor_DayForecastRange(t *testing.T) {
 			for i := range entries {
 				entries[i].Dt = start.Add(time.Duration(i) * 3 * time.Hour).Unix()
 			}
-			filtered := dayForecast(&domain.Forecast{List: entries}, now, day)
+			filtered := dayForecast(&domain.Forecast{List: entries}, now, day, jst)
 			require.Len(t, filtered.List, 8, "day=%d now=%s", day, now)
 			wantStart := time.Date(2025, 12, 30+day, 0, 0, 0, 0, jst)
 			assert.Equal(t, wantStart, time.Unix(filtered.List[0].Dt, 0).In(jst))
@@ -217,4 +217,63 @@ func TestWeatherInteractor_UmbrellaNeededFromCurrentWeatherWithoutForecast(t *te
 	assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&WeatherInput{Lat: "1", Lon: "2", Umbrella: true}))
 	repo.AssertExpectations(t)
 	pre.AssertExpectations(t)
+}
+
+func TestWeatherInteractor_LocalDateForecastAndNameFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		offset    *int
+		inputName string
+		wantName  string
+	}{
+		{"Kuala Lumpur", intPointer(28800), "", "予報都市"},
+		{"New York", intPointer(-18000), "", "予報都市"},
+		{"London", intPointer(0), "", "予報都市"},
+		{"timezone missing", nil, "", "予報都市"},
+		{"provided name wins", intPointer(28800), "入力された名前", "入力された名前"},
+		{"empty names use location label", intPointer(28800), "", "送信された場所"},
+	} {
+		for _, day := range []int{1, 2} {
+			t.Run(tc.name+"/day"+string(rune('0'+day)), func(t *testing.T) {
+				jst := time.FixedZone("JST", 9*60*60)
+				now := time.Date(2025, 12, 27, 0, 30, 0, 0, jst)
+				offset := 0
+				if tc.offset != nil {
+					offset = *tc.offset
+				}
+				location := time.FixedZone(tc.name, offset)
+				forecast := &domain.Forecast{City: domain.City{Timezone: tc.offset}}
+				if tc.name != "empty names use location label" {
+					forecast.City.Name = "予報都市"
+				}
+				start := time.Date(now.In(location).Year(), now.In(location).Month(), now.In(location).Day()+1, 0, 0, 0, 0, location)
+				for i := 0; i < 24; i++ {
+					forecast.List = append(forecast.List, domain.ForecastEntry{Dt: start.Add(time.Duration(i) * 3 * time.Hour).Unix()})
+				}
+				repo := NewOpenWeatherMapRepositoryMock()
+				repo.On("GetForecast", "", "", 8*(day+1)).Return(forecast).Once()
+				pre := usecasepresenter.NewWeatherPresenterMock()
+				wantLocation := jst
+				if tc.offset != nil {
+					wantLocation = location
+				}
+				pre.On("GetWeatherText", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
+					return out.Name == tc.wantName && out.Location != nil && sameLocationOffset(out.Location, wantLocation) && len(out.Forecast.List) == 8 && time.Unix(out.Forecast.List[0].Dt, 0).In(wantLocation).Day() == now.In(wantLocation).Day()+day
+				})).Return("reply").Once()
+				interactor := NewWeatherInteractor(repo, pre)
+				interactor.now = func() time.Time { return now }
+				assert.Equal(t, "reply", interactor.GetWeather(&WeatherInput{Day: day, LocalDate: true, Name: tc.inputName}))
+				repo.AssertExpectations(t)
+				pre.AssertExpectations(t)
+			})
+		}
+	}
+}
+
+func intPointer(value int) *int { return &value }
+
+func sameLocationOffset(a, b *time.Location) bool {
+	_, aOffset := time.Unix(0, 0).In(a).Zone()
+	_, bOffset := time.Unix(0, 0).In(b).Zone()
+	return aOffset == bOffset
 }

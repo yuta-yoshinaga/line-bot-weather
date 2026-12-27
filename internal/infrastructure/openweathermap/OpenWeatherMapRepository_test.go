@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -247,3 +248,27 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		assert.NotContains(t, output, "appid")
 	})
 }
+
+func TestOpenWeatherMapRepository_GetForecastCity(t *testing.T) {
+	for _, tc := range []struct {
+		body   string
+		name   string
+		offset *int
+	}{
+		{`{"city":{"name":"Kuala Lumpur","timezone":28800},"list":[]}`, "Kuala Lumpur", func() *int { v := 28800; return &v }()},
+		{`{"list":[]}`, "", nil},
+	} {
+		repository := NewOpenWeatherMapRepository("https://weather.invalid/weather", "test-key")
+		repository.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body)), Header: make(http.Header)}, nil
+		})}
+		got := repository.GetForecast("", "", 8)
+		require.NotNil(t, got)
+		assert.Equal(t, tc.name, got.City.Name)
+		assert.Equal(t, tc.offset, got.City.Timezone)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
