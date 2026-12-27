@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,7 +21,6 @@ import (
 
 const maxCallbackBodyBytes = 1 << 20
 
-const weatherLineUsageGuidance = "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。"
 const weatherLineUnsupportedDate = "お知らせできるのは、今日から4日後までの天気です。「明日」「明後日」「3日後」のように送ってください。"
 const weatherLineHTTPTimeout = 10 * time.Second
 
@@ -138,6 +138,14 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		return
 	}
 	fmt.Println("LINE event:", event.GetType())
+	if followEvent, ok := event.(webhook.FollowEvent); ok {
+		if followEvent.ReplyToken == "00000000000000000000000000000000" {
+			return
+		}
+		ok := replyText(bot, followEvent.ReplyToken, "友だち追加ありがとうございます。\n"+weatherLineUsageGuidance, guidanceQuickReply())
+		logReply("follow", ok, followEvent.DeliveryContext)
+		return
+	}
 	messageEvent, ok := event.(webhook.MessageEvent)
 	if !ok {
 		return
@@ -149,17 +157,24 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		if messageEvent.ReplyToken == "00000000000000000000000000000000" {
 			return
 		}
-		selectedPlace, found := findPlace(message.Text)
+		selectedPlace, found := findPlaceWithReadings(message.Text)
 		if found {
 			input.Name = selectedPlace.name
 			input.Lat = selectedPlace.lat
 			input.Lon = selectedPlace.lon
 		}
+		if isGroupSource(messageEvent.Source) && (!found || !hasGroupWeatherIntent(message.Text)) {
+			return
+		}
 		reply, shouldGetWeather, kind := weatherLineReply(message.Text, found, input)
 		if shouldGetWeather {
 			reply = weatherController.interactor.GetWeather(input)
 		}
-		ok := replyText(bot, messageEvent.ReplyToken, reply, nil)
+		var quickReply *messaging_api.QuickReply
+		if kind == "guidance" {
+			quickReply = guidanceQuickReply()
+		}
+		ok := replyText(bot, messageEvent.ReplyToken, reply, quickReply)
 		logReply(kind, ok, messageEvent.DeliveryContext)
 	case webhook.LocationMessageContent:
 		fmt.Println("LINE message: location")
@@ -171,8 +186,34 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		quickReply := locationQuickReply(input.Lat, input.Lon)
 		ok := replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetWeather(input), quickReply)
 		logReply("location", ok, messageEvent.DeliveryContext)
+	case webhook.StickerMessageContent:
+		if isGroupSource(messageEvent.Source) || messageEvent.ReplyToken == "00000000000000000000000000000000" {
+			return
+		}
+		ok := replyText(bot, messageEvent.ReplyToken, weatherLineUsageGuidance, guidanceQuickReply())
+		logReply("sticker", ok, messageEvent.DeliveryContext)
 	}
 }
+
+func isGroupSource(source webhook.SourceInterface) bool {
+	switch source.(type) {
+	case webhook.GroupSource, webhook.RoomSource:
+		return true
+	default:
+		return false
+	}
+}
+
+func hasGroupWeatherIntent(message string) bool {
+	intentText := normalizeDayEnglish(removeNonDatePhrases(message))
+	return groupIntentPattern.MatchString(intentText) || asuPattern.MatchString(intentText)
+}
+
+// groupIntentPattern は、グループで天気を聞いているとみなす語。「きょうだい」や「training」は含めない
+var groupIntentPattern = regexp.MustCompile(`天気|てんき|傘|予報|よほう|気温|雨|雪|晴れ|降水|今日|きょう(?:[のはも、 ]|$)|本日|明日|あした|明後日|あさって|日後|日先|\b(?:weather|forecast|umbrella|rain|tenki|today|tomorrow)\b`)
+
+var umbrellaReadingPattern = regexp.MustCompile(`かさ(?:は|が)?(?:いる|要る|いります|必要|ひつよう)`)
+var umbrellaEnglishPattern = regexp.MustCompile(`\b(?:umbrella|kasa)\b`)
 
 func logReply(kind string, ok bool, delivery *webhook.DeliveryContext) {
 	log.Printf("LINE reply: kind=%s ok=%t redelivery=%t", kind, ok, delivery != nil && delivery.IsRedelivery)
@@ -189,7 +230,7 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 	}
 	input.Day = day
 	intentText := removeNonDatePhrases(message)
-	input.Umbrella = strings.Contains(intentText, "傘")
+	input.Umbrella = strings.Contains(intentText, "傘") || umbrellaReadingPattern.MatchString(intentText) || umbrellaEnglishPattern.MatchString(normalizeDayEnglish(intentText))
 	kind := "now"
 	if input.Day == 1 {
 		kind = "tomorrow"

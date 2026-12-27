@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 var daysAfterPattern = regexp.MustCompile(`([0-9０-９一二三四五六七八九十百千]+)[ 　]*日[ 　]*(?:後|先)`)
@@ -13,14 +14,44 @@ var dayContinuationPattern = regexp.MustCompile(`^(?:後|先|間|市|町)`)
 // 「あすか」のような語を明日と読まないよう、前後の文字を見る
 var asuPattern = regexp.MustCompile(`あす(?:[のはも傘雨晴天、。？?! 　]|$)|(?:^|[、。 　])あす(?:[^かた]|$)`)
 var tomorrowPlacePattern = regexp.MustCompile(`明日(香[川取美南芝])`)
-var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "")
+var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "", "とうきょう", "", "きょうと", "")
 var dayUmbrellaPattern = regexp.MustCompile(`([明今後本昨土平休祝毎曜0-9０-９一二三四五六七八九十])日傘`)
 var unsupportedMonthDayPattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+月[ 　]*[0-9０-９一二三四五六七八九十百千]+日`)
 var unsupportedSlashDatePattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+/[0-9０-９一二三四五六七八九十百千]+`)
+var sharedDayWordsPattern = regexp.MustCompile(`(?:明々後日|明明後日|明後日|あさって|しあさって|明日|あした|あす|今日|きょう|本日|[0-9０-９一二三四五六七八九十百千]+[ 　]*日(?:後|先))`)
+var englishDayPattern = regexp.MustCompile(`\b(?:day +after +tomorrow|asatte|tomorrow|ashita|today|kyou)\b`)
+var englishUnsupportedDayPattern = regexp.MustCompile(`\b(?:next +week|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b`)
+var kyotoDateContinuationPattern = regexp.MustCompile(`^(?:明日|明後日|あした|あす|あさって|[月火水木金土日]曜|[0-9０-９一二三四五六七八九十])`)
 
 // findDay は受信文から予報日を読み取る。明日香村は日付として扱わない。
 func findDay(text string) (day int, supported bool) {
+	text = normalizeDayEnglish(normalizeKyotoDay(text))
 	intentText := removeNonDatePhrases(text)
+	englishIndex := -1
+	if loc := englishDayPattern.FindStringIndex(text); loc != nil {
+		englishIndex = loc[0]
+	}
+	unsupportedEnglishIndex := -1
+	if loc := englishUnsupportedDayPattern.FindStringIndex(text); loc != nil {
+		unsupportedEnglishIndex = loc[0]
+	}
+	if unsupportedEnglishIndex >= 0 && (englishIndex < 0 || unsupportedEnglishIndex < englishIndex) {
+		englishIndex = unsupportedEnglishIndex
+	}
+	japaneseIndex := firstJapaneseDayIndex(text)
+	if englishIndex >= 0 && (japaneseIndex < 0 || englishIndex < japaneseIndex) {
+		if englishUnsupportedDayPattern.FindStringIndex(text) != nil && unsupportedEnglishIndex == englishIndex {
+			return 0, false
+		}
+		match := englishDayPattern.FindString(text)
+		if strings.HasPrefix(match, "day") || match == "asatte" {
+			return 2, true
+		}
+		if match == "tomorrow" || match == "ashita" {
+			return 1, true
+		}
+		return 0, true
+	}
 	if match := daysAfterPattern.FindStringSubmatch(intentText); match != nil {
 		n, ok := parseDayNumber(match[1])
 		if !ok || n > 4 {
@@ -63,14 +94,62 @@ func findDay(text string) (day int, supported bool) {
 	return 0, true
 }
 
+func firstJapaneseDayIndex(text string) int {
+	first := -1
+	for _, word := range []string{"明々後日", "明明後日", "しあさって", "明後日", "あさって", "明日", "あした", "あす", "本日", "今日", "きょう", "再来週", "来週", "週末", "土日", "昨日", "おととい", "一昨日", "来月", "来年", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"} {
+		if at := strings.Index(text, word); at >= 0 && (first < 0 || at < first) {
+			first = at
+		}
+	}
+	if at := daysAfterPattern.FindStringIndex(text); at != nil && (first < 0 || at[0] < first) {
+		first = at[0]
+	}
+	return first
+}
+
 // removeNonDatePhrases は、日付や傘と読み違える「明日香」と「日傘」を消す。
-// 「千日前」のような地名や「一日中」も消す。「明日香川」は明日の香川、「明日傘」は明日の傘と読む。
+// 「千日前」「きょうと」のような地名や「一日中」も消す。「明日香川」は明日の香川、「明日傘」は明日の傘と読む。
 func removeNonDatePhrases(text string) string {
+	text = normalizeKyotoDay(text)
 	text = nonDateNames.Replace(text)
 	text = tomorrowPlacePattern.ReplaceAllString(text, "明日、${1}")
 	text = strings.ReplaceAll(text, "明日香", "")
 	text = dayUmbrellaPattern.ReplaceAllString(text, "${1}日、傘")
 	return strings.ReplaceAll(text, "日傘", "")
+}
+
+// normalizeKyotoDay は「きょうと明日」のように日の語が続く「きょうと」を、京都ではなく今日と読めるようにする。
+func normalizeKyotoDay(text string) string {
+	var result strings.Builder
+	for {
+		at := strings.Index(text, "きょうと")
+		if at < 0 {
+			result.WriteString(text)
+			break
+		}
+		result.WriteString(text[:at])
+		after := text[at+len("きょうと"):]
+		if kyotoDateContinuationPattern.MatchString(after) {
+			result.WriteString("きょう、")
+		} else {
+			result.WriteString("きょうと")
+		}
+		text = after
+	}
+	return result.String()
+}
+
+// normalizeDayEnglish は、英語の日や天気の語を読めるよう、全角の英数字と記号を半角の小文字にそろえる。
+func normalizeDayEnglish(text string) string {
+	text = strings.NewReplacer("ō", "o", "ū", "u", "Ō", "o", "Ū", "u", "　", " ").Replace(text)
+	var b strings.Builder
+	for _, r := range text {
+		if r >= '！' && r <= '～' {
+			r = r - '！' + '!'
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
 }
 
 // containsUnsupportedDay は「30日」のような日付があるかを返す。「四日市」「十日町」のような地名は数えない。

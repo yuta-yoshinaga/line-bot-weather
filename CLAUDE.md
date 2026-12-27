@@ -66,7 +66,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
 - OpenWeatherMap credentials and request parameters are owned by `OpenWeatherMapRepository`; callers provide coordinates and forecast count.
 - `WeatherInteractor.GetWeather` selects current weather or a forecast for a day from today through four days ahead and computes umbrella advice; the presenter formats the supplied advice and reply text.
-- The LINE reply client has a 10-second default timeout. Location replies include quick replies for tomorrow, the day after tomorrow, and umbrella advice; postbacks use the forecast city timezone when available. Tests may override the controller's private timeout to exercise timeout handling.
+- The LINE reply client has a 10-second default timeout. Guidance replies include location and example-message quick replies. Location replies include quick replies for tomorrow, the day after tomorrow, and umbrella advice; postbacks use the forecast city timezone when available. Group and room text replies require both a recognized place and weather intent. Tests may override the controller's private timeout to exercise timeout handling.
 
 ## Testing
 
