@@ -77,6 +77,63 @@ func makePlaceWeekPostback(name string) string {
 	return makePlacePostbackDay(name, "week", false)
 }
 
+// makePostback は、inputs の場所について、want の日・傘・5 日間を聞くボタンの data を作る。
+func makePostback(inputs []usecase.WeatherInput, isPlace bool, want usecase.WeatherInput) string {
+	first := inputs[0]
+	switch {
+	case len(inputs) > 1:
+		return makePlacePairPostback([]string{first.Name, inputs[1].Name}, want)
+	case isPlace && want.Week:
+		return makePlaceWeekPostback(first.Name)
+	case isPlace:
+		return makePlacePostback(first.Name, want.Day, want.Umbrella)
+	case want.Week:
+		return makeLocationWeekPostback(first.Lat, first.Lon)
+	default:
+		return makeLocationPostback(first.Lat, first.Lon, want.Day, want.Umbrella)
+	}
+}
+
+// parsePostback は、ボタンの data から、天気を聞く場所を 1 つか 2 つ返す。
+func parsePostback(data string) (inputs []usecase.WeatherInput, isPlace, ok bool) {
+	if pair, ok := parsePlacePairPostback(data); ok {
+		return pair, true, true
+	}
+	input, isPlace, ok := parseWeatherPostback(data)
+	return []usecase.WeatherInput{input}, isPlace, ok
+}
+
+// makePlacePairPostback は、2 か所と、日・傘・5 日間を v3 の data にする。
+func makePlacePairPostback(names []string, want usecase.WeatherInput) string {
+	values := url.Values{"v": {"3"}, "place": names, "day": {strconv.Itoa(want.Day)}, "umbrella": {"0"}}
+	if want.Week {
+		values.Set("day", "week")
+	} else if want.Umbrella {
+		values.Set("umbrella", "1")
+	}
+	return values.Encode()
+}
+
+// parsePlacePairPostback は、v3 の data を 2 か所の入力に戻す。検証は 1 か所の v2 と同じ関数で行う。
+func parsePlacePairPostback(data string) ([]usecase.WeatherInput, bool) {
+	values, err := url.ParseQuery(data)
+	if err != nil || values.Get("v") != "3" || len(values["v"]) != 1 || len(values["place"]) != 2 {
+		return nil, false
+	}
+	inputs := make([]usecase.WeatherInput, 0, 2)
+	names := values["place"]
+	values.Set("v", "2")
+	for _, name := range names {
+		values.Set("place", name)
+		input, _, ok := parseWeatherPostback(values.Encode())
+		if !ok {
+			return nil, false
+		}
+		inputs = append(inputs, input)
+	}
+	return inputs, true
+}
+
 func makePlacePostbackDay(name, day string, umbrella bool) string {
 	values := url.Values{"v": {"2"}, "place": {name}, "day": {day}, "umbrella": {"0"}}
 	if umbrella {
