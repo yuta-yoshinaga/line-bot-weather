@@ -70,13 +70,14 @@ func TestWeatherInteractor_GetCurrentWeather(t *testing.T) {
 		pre.AssertExpectations(t)
 	})
 	t.Run("forecast skipped without current weather", func(t *testing.T) {
-		repo := NewOpenWeatherMapRepositoryMock()
-		repo.On("GetCurrentWeather", "&appid=&lang=ja&units=metric").Return((*domain.CurrentWeather)(nil)).Once()
-		out := &usecasepresenter.WeatherOutput{}
-		pre := usecasepresenter.NewWeatherPresenterMock()
-		pre.On("GetWeatherText", out).Return("unavailable").Once()
-		got := NewWeatherInteractor(repo, pre).GetCurrentWeather(new(WeatherInput))
-		assert.Equal(t, "unavailable", got)
-		repo.AssertNotCalled(t, "GetForecast", "&appid=&lang=ja&units=metric&cnt=8")
+		for _, weather := range []*domain.CurrentWeather{nil, {}} {
+			repo := NewOpenWeatherMapRepositoryMock()
+			repo.On("GetCurrentWeather", "&appid=&lang=ja&units=metric").Return(weather).Once()
+			repo.On("GetForecast", "&appid=&lang=ja&units=metric&cnt=8").Return((*domain.Forecast)(nil)).Maybe()
+			pre := usecasepresenter.NewWeatherPresenterMock()
+			pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Weather: weather}).Return("unavailable").Once()
+			assert.Equal(t, "unavailable", NewWeatherInteractor(repo, pre).GetCurrentWeather(new(WeatherInput)))
+			repo.AssertNotCalled(t, "GetForecast", "&appid=&lang=ja&units=metric&cnt=8")
+		}
 	})
 }

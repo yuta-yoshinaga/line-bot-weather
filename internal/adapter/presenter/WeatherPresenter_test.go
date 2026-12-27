@@ -44,6 +44,10 @@ func TestWeatherPresenter_GetWeatherText(t *testing.T) {
 		out := &usecasepresenter.WeatherOutput{Weather: &domain.CurrentWeather{Name: "X", Weather: []domain.Weather{{Description: "晴れ"}}, Main: domain.Main{Temp: -2}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Main: domain.ForecastMain{Temp: 1}, Pop: 1}}}}
 		assert.Equal(t, "Xの現在の天気は晴れ、気温は-2°です。\nこれから24時間の最高気温は1°、最低気温は-2°、降水確率は最大100%です。", NewWeatherPresenter().GetWeatherText(out))
 	})
+	t.Run("empty forecast is left out", func(t *testing.T) {
+		out := &usecasepresenter.WeatherOutput{Weather: &domain.CurrentWeather{Name: "X", Weather: []domain.Weather{{Description: "晴れ"}}, Main: domain.Main{Temp: 5}}, Forecast: &domain.Forecast{}}
+		assert.Equal(t, "Xの現在の天気は晴れ、気温は5°です。", NewWeatherPresenter().GetWeatherText(out))
+	})
 	t.Run("failed", func(t *testing.T) {
 		weatherPresenter := NewWeatherPresenter()
 		res := weatherPresenter.GetWeatherText(nil)
