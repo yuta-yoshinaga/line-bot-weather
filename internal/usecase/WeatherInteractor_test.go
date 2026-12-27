@@ -298,7 +298,7 @@ func TestWeatherInteractorWeekFetchesFortyAndUsesLocalDays(t *testing.T) {
 	repo.On("GetForecast", "1", "2", 40).Return(forecast).Once()
 	pre := usecasepresenter.NewWeatherPresenterMock()
 	pre.On("GetWeatherReport", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
-		return out.Weather == nil && out.Forecast == nil && len(out.Week) == 5
+		return out.Weather == nil && out.Forecast == nil && out.Week != nil && len(out.Week) == 0
 	})).Return(&usecasepresenter.WeatherReport{Text: "week"}).Once()
 	i := NewWeatherInteractor(repo, pre)
 	i.now = func() time.Time { return time.Date(2025, 12, 31, 22, 0, 0, 0, time.UTC) }

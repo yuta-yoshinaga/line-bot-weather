@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/line/line-bot-sdk-go/v8/linebot/messaging_api"
 	"github.com/line/line-bot-sdk-go/v8/linebot/webhook"
@@ -247,17 +248,51 @@ var kanaGroupIntentPattern = regexp.MustCompile(`天気|てんき|傘|\b(?:weath
 var umbrellaReadingPattern = regexp.MustCompile(`かさ(?:は|が)?(?:いる|要る|いります|必要|ひつよう)`)
 var umbrellaEnglishPattern = regexp.MustCompile(`\b(?:umbrella|kasa)\b`)
 var (
-	weeklyEnglishPattern = regexp.MustCompile(`\bweekly\b`)
-	weekRangePattern     = regexp.MustCompile(`(^|[^0-9０-９一二三四五六七八九十])(?:[1１一][ 　]*)?週間(?:[^後前]|$)`)
-	fiveDayRangePattern  = regexp.MustCompile(`(^|[^0-9０-９一二三四五六七八九十])(?:5|５|五)日間`)
+	weeklyEnglishPattern = regexp.MustCompile(`\bweekly\s+(?:weather|forecast)\b`)
+	weekRangePattern     = regexp.MustCompile(`(?:[1１一][ 　]*)?週間`)
+	fiveDayRangePattern  = regexp.MustCompile(`(?:5|５|五)[ 　]*日間`)
 )
 
-func containsWeekIntent(message string) bool {
+// weekIntent は、5 日間の天気を指す語を探す。
+// direct は「週間天気」のように天気そのものを指すとき true。without は、その語を除いた文
+func weekIntent(message string) (found, direct bool, without string) {
 	text := normalizeDayEnglish(stripURLs(message))
-	if weeklyEnglishPattern.MatchString(text) {
-		return true
+	if loc := weeklyEnglishPattern.FindStringIndex(text); loc != nil {
+		return true, true, text[:loc[0]] + text[loc[1]:]
 	}
-	return weekRangePattern.MatchString(text) || fiveDayRangePattern.MatchString(text)
+	for _, pattern := range []*regexp.Regexp{weekRangePattern, fiveDayRangePattern} {
+		for _, loc := range pattern.FindAllStringIndex(text, -1) {
+			before := strings.TrimRight(text[:loc[0]], " 　")
+			after := strings.TrimLeft(text[loc[1]:], " 　")
+			prev := lastRune(before)
+			if pattern == weekRangePattern {
+				if strings.ContainsRune("0123456789０１２３４５６７８９一二三四五六七八九十数何第先今来毎", prev) {
+					continue
+				}
+			} else if strings.ContainsRune("0123456789０１２３４５６７８９一二三四五六七八九十", prev) {
+				continue
+			}
+			if strings.HasPrefix(after, "後") || strings.HasPrefix(after, "前") {
+				continue
+			}
+			weather := strings.TrimLeft(after, "の")
+			weather = strings.TrimLeft(weather, " 　")
+			direct = strings.HasPrefix(weather, "天気") || strings.HasPrefix(weather, "予報")
+			return true, direct, text[:loc[0]] + text[loc[1]:]
+		}
+	}
+	return false, false, message
+}
+
+// asksUmbrella は、傘が要るかを聞いている文かを返す
+func asksUmbrella(message string) bool {
+	text := removeNonDatePhrases(message)
+	return strings.Contains(text, "傘") || umbrellaReadingPattern.MatchString(text) || umbrellaEnglishPattern.MatchString(normalizeDayEnglish(text))
+}
+
+func lastRune(text string) rune {
+	r, _ := utf8.DecodeLastRuneInString(text)
+	return r
 }
 
 func logReply(kind string, ok bool, delivery *webhook.DeliveryContext) {
@@ -270,19 +305,25 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 	if !found {
 		return weatherLineUsageGuidance, false, "guidance"
 	}
-	if containsWeekIntent(message) {
-		input.Week = true
-		input.Day = 0
-		input.Umbrella = false
-		return "", true, "week"
+	weekFound, weekDirect, withoutWeek := weekIntent(message)
+	if weekFound {
+		day, supported := findDay(withoutWeek)
+		if !supported {
+			return weatherLineUnsupportedDate, false, "unsupported-date"
+		}
+		if weekDirect || (day == 0 && !asksUmbrella(message)) {
+			input.Week = true
+			input.Day = 0
+			input.Umbrella = false
+			return "", true, "week"
+		}
 	}
 	day, supported := findDay(message)
 	if !supported {
 		return weatherLineUnsupportedDate, false, "unsupported-date"
 	}
 	input.Day = day
-	intentText := removeNonDatePhrases(message)
-	input.Umbrella = strings.Contains(intentText, "傘") || umbrellaReadingPattern.MatchString(intentText) || umbrellaEnglishPattern.MatchString(normalizeDayEnglish(intentText))
+	input.Umbrella = asksUmbrella(message)
 	kind := "now"
 	if input.Day == 1 {
 		kind = "tomorrow"

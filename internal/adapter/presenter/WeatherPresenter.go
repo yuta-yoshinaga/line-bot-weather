@@ -74,8 +74,11 @@ func (weatherPresenter WeatherPresenter) weekText(output *usecasepresenter.Weath
 		return weatherUnavailableText
 	}
 	lines := []string{output.Name + "の5日間の天気です。"}
-	for _, day := range weekForecastDays(output.Week, outputLocation(output.Location)) {
+	for i, day := range weekForecastDays(output.Week, outputLocation(output.Location)) {
 		line := day.values.Date
+		if i == 0 && output.WeekFromToday {
+			line = "今日これから"
+		}
 		if day.description != "" {
 			line += " " + day.description
 		}
@@ -167,8 +170,11 @@ func weatherWeekCard(output *usecasepresenter.WeatherOutput) *usecasepresenter.W
 		return nil
 	}
 	card := &usecasepresenter.WeatherCard{Title: "5日間の天気", Place: output.Name, Umbrella: output.Umbrella}
-	for _, day := range days {
+	for i, day := range days {
 		forecast := day.values
+		if i == 0 && output.WeekFromToday {
+			forecast.Date = "今日これから"
+		}
 		forecast.Kind = day.kind
 		card.Days = append(card.Days, forecast)
 	}

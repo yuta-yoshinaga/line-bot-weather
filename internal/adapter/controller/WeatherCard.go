@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"strings"
+
 	"github.com/line/line-bot-sdk-go/v8/linebot/messaging_api"
 
 	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase/presenter"
@@ -64,7 +66,7 @@ func weatherFlexMessage(report *presenter.WeatherReport) *messaging_api.FlexMess
 	if len(card.Days) > 0 {
 		body = append(body, weekHeaderBox())
 		for _, day := range card.Days {
-			kind := weatherKindEmoji(day.Kind)
+			kind := strings.TrimSpace(weatherKindEmoji(day.Kind))
 			if kind == "" {
 				kind = "－"
 			}

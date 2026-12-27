@@ -70,8 +70,16 @@ func (weatherInteractor WeatherInteractor) getWeekWeather(input *WeatherInput) *
 	if output.Name == "" {
 		output.Name = "送信された場所"
 	}
-	for day := 0; day < 5; day++ {
-		output.Week = append(output.Week, dayForecast(forecast, weatherInteractor.now(), day, location))
+	output.Week = make([]*domain.Forecast, 0, 5)
+	now := weatherInteractor.now()
+	// 夜は今日の予報が残っていないので、明日から数えて 5 日分にする
+	for day := 0; day <= 5 && len(output.Week) < 5; day++ {
+		if daily := dayForecast(forecast, now, day, location); daily != nil {
+			output.Week = append(output.Week, daily)
+			if len(output.Week) == 1 && day == 0 {
+				output.WeekFromToday = true
+			}
+		}
 	}
 	return weatherInteractor.presenter.GetWeatherReport(output)
 }
