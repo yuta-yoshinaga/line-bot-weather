@@ -1,6 +1,7 @@
 package presenter
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	usecasepresenter "github.com/yuta-yoshinaga/line-bot-weather/internal/usecase/presenter"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestWeatherPresenter_GetWeatherText GetWeatherTextのテスト
@@ -147,9 +149,71 @@ func TestWeatherPresenter_TomorrowDaytimeWeather(t *testing.T) {
 func TestWeatherPresenter_UmbrellaFollowsForecast(t *testing.T) {
 	forecast := &domain.Forecast{List: []domain.ForecastEntry{{Main: domain.ForecastMain{Temp: 3}, Pop: .4}}}
 	today := &usecasepresenter.WeatherOutput{Name: "大阪", Umbrella: usecasepresenter.UmbrellaFolding, Weather: &domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}, Forecast: forecast}
-	assert.Equal(t, "大阪の現在の天気は晴れ、気温は0°（体感0°）、湿度0%、風速0m/sです。\nこれから24時間の最高気温は3°、最低気温は0°、降水確率は最大40%です。\n折りたたみ傘があると安心です。", NewWeatherPresenter().GetWeatherText(today))
+	assert.Equal(t, "折りたたみ傘があると安心です。\n大阪の現在の天気は晴れ、気温は0°（体感0°）、湿度0%、風速0m/sです。\nこれから24時間の最高気温は3°、最低気温は0°、降水確率は最大40%です。", NewWeatherPresenter().GetWeatherText(today))
 	tomorrow := &usecasepresenter.WeatherOutput{Name: "大阪", Day: 1, Umbrella: usecasepresenter.UmbrellaFolding, Forecast: forecast}
-	assert.Equal(t, "明日の大阪の最高気温は3°、最低気温は3°、降水確率は最大40%です。\n折りたたみ傘があると安心です。", NewWeatherPresenter().GetWeatherText(tomorrow))
+	assert.Equal(t, "折りたたみ傘があると安心です。\n明日の大阪の最高気温は3°、最低気温は3°、降水確率は最大40%です。", NewWeatherPresenter().GetWeatherText(tomorrow))
+}
+
+func TestWeatherPresenter_GetWeatherReport(t *testing.T) {
+	weatherPresenter := NewWeatherPresenter()
+	output := &usecasepresenter.WeatherOutput{
+		Name: "大阪府（大阪市）", Weather: &domain.CurrentWeather{Weather: []domain.Weather{{ID: 800, Description: "晴れ", Icon: "01d"}}, Main: domain.Main{Temp: 7.4, FeelsLike: 6.4, Humidity: 45}, Wind: domain.Wind{Speed: 3.2}},
+		Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Main: domain.ForecastMain{Temp: 8.6}, Pop: .4}}},
+	}
+	report := weatherPresenter.GetWeatherReport(output)
+	assert.Equal(t, weatherPresenter.GetWeatherText(output), report.Text)
+	require.NotNil(t, report.Card)
+	assert.Equal(t, usecasepresenter.WeatherCard{Title: "今の天気", Place: "大阪府（大阪市）", Umbrella: usecasepresenter.UmbrellaNone, Kind: usecasepresenter.Sunny, Condition: "晴れ", Temp: "7°", Details: []usecasepresenter.CardItem{{Label: "体感", Value: "6°"}, {Label: "湿度", Value: "45%"}, {Label: "風速", Value: "3m/s"}}, Forecast: []usecasepresenter.CardItem{{Label: "最高", Value: "9°"}, {Label: "最低", Value: "7°"}, {Label: "降水確率", Value: "40%"}}, ForecastTitle: "これから24時間"}, *report.Card)
+}
+
+func TestWeatherPresenter_WeatherKindBoundaries(t *testing.T) {
+	tests := []struct {
+		id   int
+		icon string
+		want usecasepresenter.WeatherKind
+	}{{199, "", usecasepresenter.Unknown}, {200, "", usecasepresenter.Thunder}, {299, "", usecasepresenter.Thunder}, {300, "", usecasepresenter.Rain}, {500, "", usecasepresenter.Rain}, {599, "", usecasepresenter.Rain}, {600, "", usecasepresenter.Snow}, {699, "", usecasepresenter.Snow}, {700, "", usecasepresenter.Fog}, {799, "", usecasepresenter.Fog}, {800, "01d", usecasepresenter.Sunny}, {800, "01n", usecasepresenter.ClearNight}, {801, "", usecasepresenter.PartlyCloudy}, {802, "", usecasepresenter.PartlyCloudy}, {803, "", usecasepresenter.Cloudy}, {804, "", usecasepresenter.Cloudy}, {805, "", usecasepresenter.Unknown}}
+	for _, tc := range tests {
+		t.Run(strconv.Itoa(tc.id)+tc.icon, func(t *testing.T) {
+			out := &usecasepresenter.WeatherOutput{Weather: &domain.CurrentWeather{Weather: []domain.Weather{{ID: tc.id, Icon: tc.icon}}}}
+			assert.Equal(t, tc.want, NewWeatherPresenter().GetWeatherReport(out).Card.Kind)
+		})
+	}
+}
+
+func TestWeatherPresenter_DayReportTitlesAndCardValues(t *testing.T) {
+	location := time.FixedZone("test", -5*60*60)
+	start := time.Date(2025, 12, 31, 13, 0, 0, 0, location)
+	for day := 1; day <= 4; day++ {
+		at := start.AddDate(0, 0, day)
+		entries := []domain.ForecastEntry{{Dt: at.Add(-time.Hour).Unix(), Main: domain.ForecastMain{Temp: 2.6}, Pop: .4}, {Dt: at.Add(time.Hour).Unix(), Main: domain.ForecastMain{Temp: 8.5}, Pop: .2, Weather: []domain.Weather{{ID: 801, Description: "薄い雲"}}}}
+		out := &usecasepresenter.WeatherOutput{Name: "場所", Day: day, Location: location, Forecast: &domain.Forecast{List: entries}}
+		report := NewWeatherPresenter().GetWeatherReport(out)
+		require.NotNil(t, report.Card)
+		assert.Equal(t, []string{"", "明日 1/1（木）", "明後日 1/2（金）", "3日後 1/3（土）", "4日後 1/4（日）"}[day], report.Card.Title)
+		assert.Equal(t, "場所", report.Card.Place)
+		assert.Equal(t, usecasepresenter.PartlyCloudy, report.Card.Kind)
+		assert.Equal(t, "薄い雲", report.Card.Condition)
+		assert.Empty(t, report.Card.Temp)
+		assert.Empty(t, report.Card.Details)
+		assert.Empty(t, report.Card.ForecastTitle)
+		assert.Equal(t, []usecasepresenter.CardItem{{Label: "最高", Value: "9°"}, {Label: "最低", Value: "3°"}, {Label: "降水確率", Value: "40%"}}, report.Card.Forecast)
+	}
+}
+
+func TestWeatherPresenter_ReportUnavailableAndUmbrellaAnswers(t *testing.T) {
+	for _, advice := range []usecasepresenter.UmbrellaAdvice{usecasepresenter.UmbrellaNotNeeded, usecasepresenter.UmbrellaFolding, usecasepresenter.UmbrellaNeeded, usecasepresenter.UmbrellaUnknown} {
+		out := &usecasepresenter.WeatherOutput{Umbrella: advice, Weather: &domain.CurrentWeather{Weather: []domain.Weather{{ID: 800, Description: "晴れ"}}}}
+		report := NewWeatherPresenter().GetWeatherReport(out)
+		assert.Equal(t, umbrellaText(advice), report.Card.Answer)
+		assert.Equal(t, advice, report.Card.Umbrella)
+	}
+	assert.Nil(t, NewWeatherPresenter().GetWeatherReport(nil).Card)
+	assert.Nil(t, NewWeatherPresenter().GetWeatherReport(&usecasepresenter.WeatherOutput{Day: 1}).Card)
+}
+
+func TestWeatherPresenter_UmbrellaIsFirstLine(t *testing.T) {
+	out := &usecasepresenter.WeatherOutput{Name: "大阪", Umbrella: usecasepresenter.UmbrellaNeeded, Weather: &domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}}
+	assert.Equal(t, "傘を持っていくのがおすすめです。\n大阪の現在の天気は晴れ、気温は0°（体感0°）、湿度0%、風速0m/sです。", NewWeatherPresenter().GetWeatherText(out))
 }
 
 func TestWeatherPresenter_UmbrellaAdviceText(t *testing.T) {

@@ -28,6 +28,11 @@ func NewWeatherInteractor(repository OpenWeatherMapRepositoryIF, presenter prese
 
 // GetWeather 天気情報取得メソッド
 func (weatherInteractor WeatherInteractor) GetWeather(input *WeatherInput) string {
+	return weatherInteractor.GetWeatherReport(input).Text
+}
+
+// GetWeatherReport 天気情報と返信データを取得する。
+func (weatherInteractor WeatherInteractor) GetWeatherReport(input *WeatherInput) *presenter.WeatherReport {
 	if input.Day >= 1 && input.Day <= 4 {
 		return weatherInteractor.getDayWeather(input)
 	}
@@ -46,10 +51,10 @@ func (weatherInteractor WeatherInteractor) GetWeather(input *WeatherInput) strin
 	if input.Umbrella && weatherOutput.Weather != nil && len(weatherOutput.Weather.Weather) > 0 {
 		weatherOutput.Umbrella = umbrellaAdvice(weatherOutput.Weather, weatherOutput.Forecast)
 	}
-	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
+	return weatherInteractor.presenter.GetWeatherReport(weatherOutput)
 }
 
-func (weatherInteractor WeatherInteractor) getDayWeather(input *WeatherInput) string {
+func (weatherInteractor WeatherInteractor) getDayWeather(input *WeatherInput) *presenter.WeatherReport {
 	weatherOutput := new(presenter.WeatherOutput)
 	weatherOutput.Day = input.Day
 	weatherOutput.Name = input.Name
@@ -72,7 +77,7 @@ func (weatherInteractor WeatherInteractor) getDayWeather(input *WeatherInput) st
 	if input.Umbrella && weatherOutput.Forecast != nil {
 		weatherOutput.Umbrella = umbrellaAdvice(nil, weatherOutput.Forecast)
 	}
-	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
+	return weatherInteractor.presenter.GetWeatherReport(weatherOutput)
 }
 
 // dayForecast は指定日の現地時刻に当たる予報だけを返す。

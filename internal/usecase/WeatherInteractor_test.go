@@ -42,6 +42,20 @@ func TestWeatherInteractor_GetWeather(t *testing.T) {
 	}
 }
 
+func TestWeatherInteractor_GetWeatherReportReturnsPresenterReport(t *testing.T) {
+	repo := NewOpenWeatherMapRepositoryMock()
+	pre := usecasepresenter.NewWeatherPresenterMock()
+	weather := &domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}
+	want := &usecasepresenter.WeatherReport{Text: "report text", Card: &usecasepresenter.WeatherCard{Title: "今の天気"}}
+	repo.On("GetCurrentWeather", "1", "2").Return(weather).Once()
+	repo.On("GetForecast", "1", "2", 8).Return((*domain.Forecast)(nil)).Once()
+	pre.On("GetWeatherReport", mock.AnythingOfType("*presenter.WeatherOutput")).Return(want).Once()
+	got := NewWeatherInteractor(repo, pre).GetWeatherReport(&WeatherInput{Lat: "1", Lon: "2"})
+	assert.Same(t, want, got)
+	repo.AssertExpectations(t)
+	pre.AssertExpectations(t)
+}
+
 func TestWeatherInteractor_TomorrowFiltersJSTDate(t *testing.T) {
 	jst := time.FixedZone("JST", 9*60*60)
 	for _, hour := range []int{0, 12, 23} {
