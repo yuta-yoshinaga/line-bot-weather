@@ -1,34 +1,120 @@
 # line-bot-weather
 
-## Description
-LINEで都道府県及び現在地の天気予報を返答するチャットボットプログラム。
-見様見真似でgolang+クリーンアーキテクチャーで実装しました。
+[![CI](https://github.com/yuta-yoshinaga/line-bot-weather/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/yuta-yoshinaga/line-bot-weather/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Usage
-### Install
+都道府県名か位置情報を送ると、その場所の現在の天気を返す LINE チャットボットです。
+見様見真似で Go とクリーンアーキテクチャを使って実装しました。天気は [OpenWeatherMap](https://openweathermap.org/) から取得しています。
+
+## 使い方
+
+LINE のトークでメッセージを送ります。
+
+| 送るもの | 返ってくるもの |
+|---|---|
+| 都道府県名で始まる文（例: `大阪`、`東京都`） | その都道府県の天気 |
+| 位置情報 | その地点の天気 |
+| それ以外の文 | 使い方の案内 |
+
+返信の例:
+
+```text
+東京都の本日の天気は曇りがち。現在の気温は2.56°、最高気温は3.24°、最低気温は0.83°です。
+```
+
+天気を取得できなかったときは、「天気を取得できませんでした。時間をおいてお試しください。」と返します。
+
+> [!NOTE]
+> Render の無料プランで動かしているため、しばらく使われていないとアプリが停止します。その直後の最初のメッセージには返信が届かないことがあります。1 分ほど待って、もう一度送ってください。
+
+## ローカルで動かす
+
+### 必要なもの
+
+- [Go](https://go.dev/) 1.20 以降
+- OpenWeatherMap の API キー
+- [LINE Developers](https://developers.line.biz/) の Messaging API チャネル（LINE から使う場合）
+
+### 手順
+
 ```sh
 git clone https://github.com/yuta-yoshinaga/line-bot-weather.git
 cd line-bot-weather
+cp .env.example .env   # 値を下の表のとおりに書き換える
+set -a; . ./.env; set +a
+PORT=8080 go run ./cmd/server
 ```
 
-### Deploy
-[render live](https://line-bot-weather-zif0.onrender.com/)
-[render dev](https://line-bot-weather-dev.onrender.com/)
+アプリは `.env` を自動では読み込みません。上のように環境変数として読み込んでから起動してください。
 
-## Development
+| 環境変数 | 内容 |
+|---|---|
+| `APPID` | OpenWeatherMap の API キー |
+| `WEATHER_URL` | `https://api.openweathermap.org/data/2.5/weather` |
+| `CHANNEL_SECRET` | LINE のチャネルシークレット |
+| `CHANNEL_TOKEN` | LINE のチャネルアクセストークン |
+| `PORT` | 待ち受けるポート番号 |
+
+起動したら、別のターミナルで確かめます。
+
+```sh
+curl http://localhost:8080/healthz   # ok
+curl http://localhost:8080/          # 東京の天気
+```
+
+### エンドポイント
+
+| パス | 内容 |
+|---|---|
+| `/` | 東京の天気をテキストで返す |
+| `/callback` | LINE の Webhook。署名が正しくないリクエストは 400 で拒否する |
+| `/healthz` | ヘルスチェック。天気 API は呼ばない |
+
+LINE から使うには、LINE Developers で Webhook URL に `https://<公開したホスト>/callback` を設定し、Webhook の利用をオンにします。
+
+## 開発
+
 ```sh
 go build ./...
 go test ./...
 golangci-lint run ./...
 ```
-環境変数・層構造・テスト方針などの詳細は [`CLAUDE.md`](CLAUDE.md) を参照してください。
 
-## Contribution
-1. Fork it
-2. Create your feature branch
-3. Commit your changes
-4. Push to the branch
-5. Create new Pull Request
+依存は次の向きだけです。
 
-## License
+```text
+cmd/server → internal/infrastructure → internal/adapter → internal/usecase → internal/domain
+```
+
+| ディレクトリ | 役割 |
+|---|---|
+| `cmd/server` | 起動とルーティング |
+| `internal/infrastructure` | OpenWeatherMap との通信、依存の組み立て |
+| `internal/adapter` | HTTP と LINE の入力処理、返信文の整形 |
+| `internal/usecase` | 天気を取得する処理 |
+| `internal/domain` | 天気のデータ構造 |
+
+ツールのバージョン、テスト方針、コミットの決まりは [`CLAUDE.md`](CLAUDE.md) にあります。
+
+## デプロイ
+
+[Render](https://render.com/) で動かしています。push したコミットの GitHub のチェックがすべて成功すると、自動でデプロイされます。
+
+| 環境 | ブランチ | URL |
+|---|---|---|
+| 本番 | `master` | <https://line-bot-weather-zif0.onrender.com/> |
+| 開発 | `develop` | <https://line-bot-weather-dev.onrender.com/> |
+
+`master` に push すると、バージョンのタグと [GitHub Release](https://github.com/yuta-yoshinaga/line-bot-weather/releases) も自動で作られます。
+
+## コントリビュート
+
+1. リポジトリを fork する
+2. `develop` からブランチを作る
+3. 変更とテストをコミットする（[Conventional Commits](https://www.conventionalcommits.org/ja/) 形式）
+4. ブランチを push する
+5. `develop` に向けて Pull Request を作る
+
+## ライセンス
+
 [MIT](LICENSE)
