@@ -63,6 +63,26 @@ func weatherFlexMessage(report *presenter.WeatherReport) *messaging_api.FlexMess
 			body = append(body, forecast)
 		}
 	}
+	if card.Note != "" {
+		addText(&body, card.Note, "sm", messaging_api.FlexTextWEIGHT_BOLD, weatherTextColor)
+	}
+	if len(card.Hours) > 0 {
+		body = append(body, &messaging_api.FlexSeparator{FlexComponent: messaging_api.FlexComponent{Type: "separator"}, Color: "#D1D5DB"})
+		columns := make([]messaging_api.FlexComponentInterface, 0, len(card.Hours))
+		for _, hour := range card.Hours {
+			kind := strings.TrimSpace(weatherKindEmoji(hour.Kind))
+			if kind == "" {
+				kind = "－"
+			}
+			columns = append(columns, &messaging_api.FlexBox{FlexComponent: messaging_api.FlexComponent{Type: "box"}, Layout: "vertical", Flex: 1, Spacing: "xs", Contents: []messaging_api.FlexComponentInterface{
+				&messaging_api.FlexText{Flex: 0, Text: hour.Time, Size: "xs", Align: messaging_api.FlexTextALIGN_CENTER, Color: weatherMutedColor, Wrap: true, Scaling: true},
+				&messaging_api.FlexText{Flex: 0, Text: kind, Size: "sm", Align: messaging_api.FlexTextALIGN_CENTER, Color: weatherTextColor, Wrap: true, Scaling: true},
+				&messaging_api.FlexText{Flex: 0, Text: hour.Temp, Size: "sm", Weight: messaging_api.FlexTextWEIGHT_BOLD, Align: messaging_api.FlexTextALIGN_CENTER, Color: weatherTextColor, Wrap: true, Scaling: true},
+				&messaging_api.FlexText{Flex: 0, Text: hour.Pop, Size: "xs", Align: messaging_api.FlexTextALIGN_CENTER, Color: weatherMutedColor, Wrap: true, Scaling: true},
+			}})
+		}
+		body = append(body, &messaging_api.FlexBox{FlexComponent: messaging_api.FlexComponent{Type: "box"}, Layout: "horizontal", Flex: 0, Spacing: "xs", Contents: columns})
+	}
 	if len(card.Days) > 0 {
 		body = append(body, weekHeaderBox())
 		for _, day := range card.Days {
@@ -82,7 +102,7 @@ func weatherFlexMessage(report *presenter.WeatherReport) *messaging_api.FlexMess
 		addText(&body, "天気情報", "md", "", weatherTextColor)
 	}
 	size := messaging_api.FlexBubbleSIZE_KILO
-	if len(card.Days) > 0 {
+	if len(card.Days) > 0 || len(card.Hours) > 0 {
 		size = messaging_api.FlexBubbleSIZE_MEGA
 	}
 	bubble := &messaging_api.FlexBubble{FlexContainer: messaging_api.FlexContainer{Type: "bubble"}, Direction: "ltr", Size: size, Header: &messaging_api.FlexBox{FlexComponent: messaging_api.FlexComponent{Type: "box"}, Layout: "vertical", Flex: 0, Spacing: "xs", Contents: header, BackgroundColor: weatherHeaderColor(card.Kind)}, Body: &messaging_api.FlexBox{FlexComponent: messaging_api.FlexComponent{Type: "box"}, Layout: "vertical", Flex: 0, Spacing: "md", Contents: body, BackgroundColor: "#FFFFFF"}}

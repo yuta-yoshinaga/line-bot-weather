@@ -77,12 +77,45 @@ func TestCachedRepositorySeparatesKeys(t *testing.T) {
 		for _, place := range places {
 			assert.Equal(t, place[0]+","+place[1], repo.GetCurrentWeather(place[0], place[1]).Name)
 			for _, count := range []int{8, 16} {
-				want := fmt.Sprintf("%s,%s,%d", place[0], place[1], count)
+				want := fmt.Sprintf("%s,%s,40", place[0], place[1])
 				assert.Equal(t, want, repo.GetForecast(place[0], place[1], count).List[0].Weather[0].Description)
 			}
 		}
-		assert.Equal(t, 9, stub.calls)
+		assert.Equal(t, 6, stub.calls)
 	}
+}
+
+// longForecastStub は、頼まれた件数の予報を返す。
+type longForecastStub struct {
+	placeStub
+	counts []int
+}
+
+func (s *longForecastStub) GetForecast(_, _ string, count int) *domain.Forecast {
+	s.counts = append(s.counts, count)
+	forecast := &domain.Forecast{City: domain.City{Name: "大阪"}}
+	for i := range count {
+		forecast.List = append(forecast.List, domain.ForecastEntry{Dt: int64(i)})
+	}
+	return forecast
+}
+
+func TestCachedRepositorySharesOneForecastAcrossCounts(t *testing.T) {
+	stub := &longForecastStub{}
+	repo := NewCachedRepository(stub)
+	for _, count := range []int{8, 16, 24, 40, 8} {
+		forecast := repo.GetForecast("1", "2", count)
+		require.Len(t, forecast.List, count)
+		assert.Equal(t, "大阪", forecast.City.Name)
+		assert.Equal(t, int64(0), forecast.List[0].Dt)
+		assert.Equal(t, int64(count-1), forecast.List[count-1].Dt)
+	}
+	assert.Equal(t, []int{40}, stub.counts, "天気 API は 1 回だけ、40 件で呼ぶ")
+
+	// 短い予報に足しても、使い回す予報は変わらない
+	short := repo.GetForecast("1", "2", 8)
+	_ = append(short.List, domain.ForecastEntry{Dt: 999})
+	assert.Equal(t, int64(8), repo.GetForecast("1", "2", 16).List[8].Dt)
 }
 
 func TestCachedRepositoryDoesNotCacheEmptyForecast(t *testing.T) {
