@@ -21,7 +21,7 @@ import (
 const maxCallbackBodyBytes = 1 << 20
 
 const weatherLineUsageGuidance = "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。"
-const weatherLineUnsupportedDate = "お知らせできるのは、今と明日の天気です。"
+const weatherLineUnsupportedDate = "お知らせできるのは、今日から4日後までの天気です。「明日」「明後日」「3日後」のように送ってください。"
 const weatherLineHTTPTimeout = 10 * time.Second
 
 // WeatherLineController LINE天気情報取得コントローラ
@@ -157,19 +157,19 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 	if !found {
 		return weatherLineUsageGuidance, false, "guidance"
 	}
-	intentText := strings.ReplaceAll(message, "明日香", "")
-	intentText = strings.ReplaceAll(intentText, "日傘", "")
-	if strings.Contains(intentText, "明後日") || strings.Contains(intentText, "あさって") || strings.Contains(intentText, "明々後日") || strings.Contains(intentText, "明明後日") {
+	day, supported := findDay(message)
+	if !supported {
 		return weatherLineUnsupportedDate, false, "unsupported-date"
 	}
-	input.Day = 0
-	if strings.Contains(intentText, "明日") || strings.Contains(intentText, "あした") || strings.Contains(intentText, "あすの") {
-		input.Day = 1
-	}
+	input.Day = day
+	intentText := strings.ReplaceAll(message, "明日香", "")
+	intentText = strings.ReplaceAll(intentText, "日傘", "")
 	input.Umbrella = strings.Contains(intentText, "傘")
 	kind := "now"
 	if input.Day == 1 {
 		kind = "tomorrow"
+	} else if input.Day >= 2 {
+		kind = "day" + strconv.Itoa(input.Day)
 	}
 	return "", true, kind
 }

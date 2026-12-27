@@ -24,7 +24,7 @@ func NewWeatherPresenter() *WeatherPresenter {
 
 // GetWeatherText 天気予報テキスト取得
 func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter.WeatherOutput) string {
-	if output != nil && output.Day == 1 {
+	if output != nil && output.Day >= 1 && output.Day <= 4 {
 		if output.Forecast == nil || len(output.Forecast.List) == 0 {
 			return weatherUnavailableText
 		}
@@ -33,7 +33,7 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 	if err := weatherPresenter.validate(output); err != nil {
 		return weatherUnavailableText
 	}
-	currentText := output.Name + "の現在の天気は" + output.Weather.Weather[0].Description + "、気温は" + formatTemp(output.Weather.Main.Temp) + "°です。"
+	currentText := output.Name + "の現在の天気は" + output.Weather.Weather[0].Description + "、気温は" + formatTemp(output.Weather.Main.Temp) + "°（体感" + formatTemp(output.Weather.Main.FeelsLike) + "°）、湿度" + strconv.Itoa(output.Weather.Main.Humidity) + "%、風速" + formatTemp(output.Weather.Wind.Speed) + "m/sです。"
 	if output.Forecast == nil || len(output.Forecast.List) == 0 {
 		if output.Umbrella != usecasepresenter.UmbrellaNone {
 			return currentText + "\n" + umbrellaText(output.Umbrella)
@@ -76,7 +76,16 @@ func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.W
 			daytime, dayDistance = &output.Forecast.List[i], distance
 		}
 	}
-	text := "明日の" + output.Name + "の"
+	dayName := "明日"
+	if output.Day >= 2 {
+		dayName = strconv.Itoa(output.Day) + "日後"
+		if output.Day == 2 {
+			dayName = "明後日"
+		}
+		at := time.Unix(output.Forecast.List[0].Dt, 0).In(jst)
+		dayName += "（" + strconv.Itoa(int(at.Month())) + "月" + strconv.Itoa(at.Day()) + "日）"
+	}
+	text := dayName + "の" + output.Name + "の"
 	if daytime != nil {
 		text += "昼の天気は" + daytime.Weather[0].Description + "、"
 	}

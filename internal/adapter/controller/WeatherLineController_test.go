@@ -44,14 +44,14 @@ func TestWeatherLineReply(t *testing.T) {
 	}{
 		{name: "place not found", message: "明日の東京", wantReply: weatherLineUsageGuidance, wantKind: "guidance"},
 		{name: "tomorrow", message: "明日の大阪、傘", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1, wantUmbrella: true},
-		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
-		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
+		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantWeather: true, wantKind: "day2", wantDay: 2},
+		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantWeather: true, wantKind: "day2", wantDay: 2},
 		{name: "asuka place is not tomorrow", message: "奈良県明日香村の天気", found: true, wantWeather: true, wantKind: "now"},
 		{name: "tomorrow before asuka place", message: "明日の奈良県明日香村", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1},
 		{name: "sun umbrella is not umbrella intent", message: "大阪、日傘いる？", found: true, wantWeather: true, wantKind: "now"},
 		{name: "tomorrow in asu form", message: "あすの大阪", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1},
-		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
-		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
+		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantWeather: true, wantKind: "day3", wantDay: 3},
+		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantWeather: true, wantKind: "day3", wantDay: 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := new(usecase.WeatherInput)
@@ -133,15 +133,18 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 	t.Run("reply logs identify the request kind", func(t *testing.T) {
 		for _, tc := range []struct{ name, event, kind string }{
 			{"guidance", textEvent("reply-token", "user", "こんにちは"), "guidance"},
-			{"unsupported date", textEvent("reply-token", "user", "明後日の大阪"), "unsupported-date"},
+			{"unsupported date", textEvent("reply-token", "user", "来週の大阪"), "unsupported-date"},
 			{"now", textEvent("reply-token", "user", "大阪"), "now"},
 			{"tomorrow", textEvent("reply-token", "user", "明日の大阪"), "tomorrow"},
+			{"day 2", textEvent("reply-token", "user", "明後日の大阪"), "day2"},
+			{"day 3", textEvent("reply-token", "user", "しあさっての大阪"), "day3"},
+			{"day 4", textEvent("reply-token", "user", "4日後の大阪"), "day4"},
 			{"location", locationEvent("reply-token", "user", "title", "address", 1, 2), "location"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
-				if tc.kind == "now" || tc.kind == "tomorrow" || tc.kind == "location" {
+				if tc.kind == "now" || tc.kind == "tomorrow" || tc.kind == "day2" || tc.kind == "day3" || tc.kind == "day4" || tc.kind == "location" {
 					m.On("GetWeather", mock.Anything).Return("safe reply").Once()
 				}
 				var logs bytes.Buffer
@@ -276,7 +279,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			{"大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Umbrella: true}, true},
 			{"明日の大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 1, Umbrella: true}, true},
 			{"あしたの横浜", usecase.WeatherInput{Name: "横浜市", Lat: "35.45", Lon: "139.64", Day: 1}, true},
-			{"明後日の大阪", usecase.WeatherInput{}, false}, {"あさっての大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
+			{"明後日の大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 2}, true}, {"あさっての大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 2}, true}, {"4日後の札幌、傘いる？", usecase.WeatherInput{Name: "札幌市", Lat: "43.06", Lon: "141.35", Day: 4, Umbrella: true}, true}, {"来週の大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
 		} {
 			t.Run(tc.text, func(t *testing.T) {
 				reset()
@@ -292,8 +295,8 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 					m.AssertNotCalled(t, "GetWeather", mock.Anything)
 					records := getRecords()
 					require.Len(t, records, 1)
-					if strings.Contains(tc.text, "明後日") || strings.Contains(tc.text, "あさって") {
-						assert.Equal(t, "お知らせできるのは、今と明日の天気です。", records[0].text)
+					if strings.Contains(tc.text, "来週") {
+						assert.Equal(t, weatherLineUnsupportedDate, records[0].text)
 					} else {
 						assert.Equal(t, weatherLineUsageGuidance, records[0].text)
 					}

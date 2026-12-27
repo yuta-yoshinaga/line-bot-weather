@@ -97,6 +97,48 @@ func TestWeatherInteractor_TomorrowMissingForecast(t *testing.T) {
 	}
 }
 
+func TestWeatherInteractor_DayForecastRange(t *testing.T) {
+	jst := time.FixedZone("JST", 9*60*60)
+	for _, day := range []int{1, 2, 3, 4} {
+		for _, now := range []time.Time{
+			time.Date(2025, 12, 30, 0, 0, 0, 0, jst),
+			time.Date(2025, 12, 30, 12, 0, 0, 0, jst),
+			time.Date(2025, 12, 30, 23, 59, 0, 0, jst),
+		} {
+			start := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, jst)
+			if now.Hour() == 0 {
+				start = time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, jst)
+			}
+			if now.Hour() == 12 {
+				start = time.Date(now.Year(), now.Month(), now.Day(), 15, 0, 0, 0, jst)
+			}
+			if now.Hour() == 23 {
+				start = time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, jst)
+			}
+			entries := make([]domain.ForecastEntry, 8*(day+1))
+			for i := range entries {
+				entries[i].Dt = start.Add(time.Duration(i) * 3 * time.Hour).Unix()
+			}
+			filtered := dayForecast(&domain.Forecast{List: entries}, now, day)
+			require.Len(t, filtered.List, 8, "day=%d now=%s", day, now)
+			wantStart := time.Date(2025, 12, 30+day, 0, 0, 0, 0, jst)
+			assert.Equal(t, wantStart, time.Unix(filtered.List[0].Dt, 0).In(jst))
+
+			repo := NewOpenWeatherMapRepositoryMock()
+			repo.On("GetForecast", "", "", 8*(day+1)).Return(&domain.Forecast{List: entries}).Once()
+			pre := usecasepresenter.NewWeatherPresenterMock()
+			pre.On("GetWeatherText", mock.MatchedBy(func(out *usecasepresenter.WeatherOutput) bool {
+				return out.Day == day && out.Forecast != nil && len(out.Forecast.List) == 8
+			})).Return("reply").Once()
+			interactor := NewWeatherInteractor(repo, pre)
+			interactor.now = func() time.Time { return now }
+			assert.Equal(t, "reply", interactor.GetWeather(&WeatherInput{Day: day}))
+			repo.AssertExpectations(t)
+			pre.AssertExpectations(t)
+		}
+	}
+}
+
 func TestWeatherInteractor_UmbrellaAdvice(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
