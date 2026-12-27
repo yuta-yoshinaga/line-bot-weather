@@ -24,7 +24,20 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 	if err := weatherPresenter.validate(output); err != nil {
 		return weatherUnavailableText
 	}
-	return output.Weather.Name + "の本日の天気は" + output.Weather.Weather[0].Description + "。現在の気温は" + strconv.FormatFloat(output.Weather.Main.Temp, 'f', -1, 64) + "°、最高気温は" + strconv.FormatFloat(output.Weather.Main.TempMax, 'f', -1, 64) + "°、最低気温は" + strconv.FormatFloat(output.Weather.Main.TempMin, 'f', -1, 64) + "°です。"
+	currentText := output.Weather.Name + "の現在の天気は" + output.Weather.Weather[0].Description + "、気温は" + strconv.FormatFloat(output.Weather.Main.Temp, 'f', -1, 64) + "°です。"
+	if output.Forecast == nil || len(output.Forecast.List) == 0 {
+		return currentText
+	}
+	// 予報は次の3時間から始まるので、今の気温も範囲に含める
+	maxTemp := output.Weather.Main.Temp
+	minTemp := output.Weather.Main.Temp
+	maxPop := 0.0
+	for _, entry := range output.Forecast.List {
+		maxTemp = max(maxTemp, entry.Main.Temp)
+		minTemp = min(minTemp, entry.Main.Temp)
+		maxPop = max(maxPop, entry.Pop)
+	}
+	return currentText + "\nこれから24時間の最高気温は" + strconv.FormatFloat(maxTemp, 'f', -1, 64) + "°、最低気温は" + strconv.FormatFloat(minTemp, 'f', -1, 64) + "°、降水確率は最大" + strconv.Itoa(int(maxPop*100+0.5)) + "%です。"
 }
 
 // validate 入力オブジェクト検証

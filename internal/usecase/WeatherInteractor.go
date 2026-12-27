@@ -33,5 +33,8 @@ func (weatherInteractor WeatherInteractor) GetCurrentWeather(input *WeatherInput
 	query += "&lang=ja"
 	query += "&units=metric"
 	weatherOutput.Weather = weatherInteractor.repository.GetCurrentWeather(query)
+	if weatherOutput.Weather != nil && len(weatherOutput.Weather.Weather) > 0 {
+		weatherOutput.Forecast = weatherInteractor.repository.GetForecast(query + "&cnt=8")
+	}
 	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
 }
