@@ -24,16 +24,16 @@ func NewWeatherPresenter() *WeatherPresenter {
 
 // GetWeatherText 天気予報テキスト取得
 func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter.WeatherOutput) string {
-	if output != nil && output.Day == 1 {
+	if output != nil && output.Day >= 1 && output.Day <= 4 {
 		if output.Forecast == nil || len(output.Forecast.List) == 0 {
 			return weatherUnavailableText
 		}
-		return weatherPresenter.tomorrowText(output)
+		return weatherPresenter.dayText(output)
 	}
 	if err := weatherPresenter.validate(output); err != nil {
 		return weatherUnavailableText
 	}
-	currentText := output.Name + "の現在の天気は" + output.Weather.Weather[0].Description + "、気温は" + formatTemp(output.Weather.Main.Temp) + "°です。"
+	currentText := output.Name + "の現在の天気は" + output.Weather.Weather[0].Description + "、気温は" + formatTemp(output.Weather.Main.Temp) + "°（体感" + formatTemp(output.Weather.Main.FeelsLike) + "°）、湿度" + strconv.Itoa(output.Weather.Main.Humidity) + "%、風速" + formatTemp(output.Weather.Wind.Speed) + "m/sです。"
 	if output.Forecast == nil || len(output.Forecast.List) == 0 {
 		if output.Umbrella != usecasepresenter.UmbrellaNone {
 			return currentText + "\n" + umbrellaText(output.Umbrella)
@@ -56,19 +56,22 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 	return result
 }
 
-func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.WeatherOutput) string {
+func (weatherPresenter WeatherPresenter) dayText(output *usecasepresenter.WeatherOutput) string {
 	maxTemp, minTemp, maxPop := output.Forecast.List[0].Main.Temp, output.Forecast.List[0].Main.Temp, 0.0
 	var daytime *domain.ForecastEntry
 	dayDistance := time.Duration(1<<63 - 1)
-	jst := time.FixedZone("JST", 9*60*60)
+	location := output.Location
+	if location == nil {
+		location = time.FixedZone("JST", 9*60*60)
+	}
 	for i := range output.Forecast.List {
 		entry := output.Forecast.List[i]
 		maxTemp, minTemp, maxPop = max(maxTemp, entry.Main.Temp), min(minTemp, entry.Main.Temp), max(maxPop, entry.Pop)
 		if len(entry.Weather) == 0 {
 			continue
 		}
-		at := time.Unix(entry.Dt, 0).In(jst)
-		distance := at.Sub(time.Date(at.Year(), at.Month(), at.Day(), 12, 0, 0, 0, jst))
+		at := time.Unix(entry.Dt, 0).In(location)
+		distance := at.Sub(time.Date(at.Year(), at.Month(), at.Day(), 12, 0, 0, 0, location))
 		if distance < 0 {
 			distance = -distance
 		}
@@ -76,7 +79,16 @@ func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.W
 			daytime, dayDistance = &output.Forecast.List[i], distance
 		}
 	}
-	text := "明日の" + output.Name + "の"
+	dayName := "明日"
+	if output.Day >= 2 {
+		dayName = strconv.Itoa(output.Day) + "日後"
+		if output.Day == 2 {
+			dayName = "明後日"
+		}
+		at := time.Unix(output.Forecast.List[0].Dt, 0).In(location)
+		dayName += "（" + strconv.Itoa(int(at.Month())) + "月" + strconv.Itoa(at.Day()) + "日）"
+	}
+	text := dayName + "の" + output.Name + "の"
 	if daytime != nil {
 		text += "昼の天気は" + daytime.Weather[0].Description + "、"
 	}
