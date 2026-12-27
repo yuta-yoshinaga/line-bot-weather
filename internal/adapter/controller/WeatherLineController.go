@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/line/line-bot-sdk-go/v8/linebot/messaging_api"
 	"github.com/line/line-bot-sdk-go/v8/linebot/webhook"
@@ -16,6 +17,7 @@ import (
 )
 
 const weatherLineUsageGuidance = "都道府県名（例: 大阪）か位置情報を送ると、その場所の天気をお知らせします。"
+const weatherLineHTTPTimeout = 10 * time.Second
 
 // WeatherLineController LINE天気情報取得コントローラ
 type WeatherLineController struct {
@@ -23,6 +25,7 @@ type WeatherLineController struct {
 	ChannelSecret string
 	ChannelToken  string
 	clientOptions []messaging_api.MessagingApiAPIOption
+	run           func(func()) // 応答後の処理の起動方法。試験では同期実行に差し替える
 }
 
 // NewWeatherLineController コンストラクタ
@@ -32,6 +35,7 @@ func NewWeatherLineController(interactor usecase.WeatherInteractorIF, Appid stri
 	weatherController.Appid = Appid
 	weatherController.ChannelSecret = ChannelSecret
 	weatherController.ChannelToken = ChannelToken
+	weatherController.run = func(f func()) { go f() }
 	return weatherController
 }
 
@@ -42,7 +46,8 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	bot, err := messaging_api.NewMessagingApiAPI(weatherController.ChannelToken, weatherController.clientOptions...)
+	clientOptions := append([]messaging_api.MessagingApiAPIOption{messaging_api.WithHTTPClient(&http.Client{Timeout: weatherLineHTTPTimeout})}, weatherController.clientOptions...)
+	bot, err := messaging_api.NewMessagingApiAPI(weatherController.ChannelToken, clientOptions...)
 	if err != nil {
 		log.Print(err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -57,34 +62,55 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 		}
 		return
 	}
-	for _, event := range callback.Events {
-		input := new(usecase.WeatherInput)
-		input.Appid = weatherController.Appid
-		fmt.Println("LINE event:", event.GetType())
-		if messageEvent, ok := event.(webhook.MessageEvent); ok {
-			switch message := messageEvent.Message.(type) {
-			case webhook.TextMessageContent:
-				fmt.Println("LINE message: text")
-				if messageEvent.ReplyToken == "00000000000000000000000000000000" {
-					continue
-				}
-				input.City = getCityNameASCII(message.Text)
-				reply := weatherLineUsageGuidance
-				if input.City != "" {
-					reply = weatherController.interactor.GetCurrentWeather(input)
-				}
-				replyText(bot, messageEvent.ReplyToken, reply)
-			case webhook.LocationMessageContent:
-				fmt.Println("LINE message: location")
-				if messageEvent.ReplyToken == "00000000000000000000000000000000" {
-					continue
-				}
-				input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
-				input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
-				reply := weatherController.interactor.GetCurrentWeather(input)
-				replyText(bot, messageEvent.ReplyToken, reply)
-			}
+	// LINE は 2 秒以内の応答を求めるので、天気の取得と返信を待たずに 200 を返す
+	weatherController.run(func() {
+		weatherController.processEvents(bot, callback.Events)
+	})
+	w.WriteHeader(http.StatusOK)
+}
+
+// processEvents は、イベントを届いた順に処理する
+func (weatherController WeatherLineController) processEvents(bot *messaging_api.MessagingApiAPI, events []webhook.EventInterface) {
+	for _, event := range events {
+		weatherController.processEvent(bot, event)
+	}
+}
+
+// processEvent は、イベントを 1 件処理する
+// net/http の外で動くので、panic でサーバーごと落ちないようここで受け止める。内容はログに残さない
+func (weatherController WeatherLineController) processEvent(bot *messaging_api.MessagingApiAPI, event webhook.EventInterface) {
+	defer func() {
+		if recover() != nil {
+			log.Print("LINE event processing panicked")
 		}
+	}()
+	fmt.Println("LINE event:", event.GetType())
+	messageEvent, ok := event.(webhook.MessageEvent)
+	if !ok {
+		return
+	}
+	input := new(usecase.WeatherInput)
+	input.Appid = weatherController.Appid
+	switch message := messageEvent.Message.(type) {
+	case webhook.TextMessageContent:
+		fmt.Println("LINE message: text")
+		if messageEvent.ReplyToken == "00000000000000000000000000000000" {
+			return
+		}
+		input.City = getCityNameASCII(message.Text)
+		reply := weatherLineUsageGuidance
+		if input.City != "" {
+			reply = weatherController.interactor.GetCurrentWeather(input)
+		}
+		replyText(bot, messageEvent.ReplyToken, reply)
+	case webhook.LocationMessageContent:
+		fmt.Println("LINE message: location")
+		if messageEvent.ReplyToken == "00000000000000000000000000000000" {
+			return
+		}
+		input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
+		input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
+		replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetCurrentWeather(input))
 	}
 }
 
