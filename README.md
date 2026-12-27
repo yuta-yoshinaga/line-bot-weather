@@ -59,6 +59,7 @@ PORT=8080 go run ./cmd/server
 ```
 
 アプリは `.env` を自動では読み込みません。上のように環境変数として読み込んでから起動してください。
+`APPID`、`WEATHER_URL`、`PORT` は必須です。LINE の `CHANNEL_SECRET` と `CHANNEL_TOKEN` が空でも天気 API は使えますが、LINE callback は利用できません。SIGINT または SIGTERM を受けると、HTTP リクエストと応答後の LINE 処理を最大 25 秒待って終了します。
 
 | 環境変数 | 内容 |
 |---|---|
@@ -67,6 +68,8 @@ PORT=8080 go run ./cmd/server
 | `CHANNEL_SECRET` | LINE のチャネルシークレット |
 | `CHANNEL_TOKEN` | LINE のチャネルアクセストークン |
 | `PORT` | 待ち受けるポート番号 |
+
+CI と同じローカル起動確認は `bash .github/scripts/smoke.sh` で実行できます。外部 API や LINE には接続しません。
 
 起動したら、別のターミナルで確かめます。
 

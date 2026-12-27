@@ -44,7 +44,7 @@ for t in .claude/hooks/*.test.sh .agents/hooks/*.test.sh; do bash "$t" || echo "
 | `CHANNEL_TOKEN` | LINE Messaging API channel access token |
 | `PORT` | HTTP listen port |
 
-The application does **not** load `.env` files — [`cmd/server/main.go`](cmd/server/main.go) reads only `os.Getenv`. [`.env.example`](.env.example) lists the API variables (`APPID`, `WEATHER_URL`, `CHANNEL_SECRET`, `CHANNEL_TOKEN`; also set `PORT` locally). Export `.env` manually with `set -a; . ./.env; set +a` before running. Tests must not use the network or environment variables.
+The application does **not** load `.env` files — [`cmd/server/main.go`](cmd/server/main.go) reads only `os.Getenv`. `APPID`, `WEATHER_URL`, and `PORT` are required; empty `CHANNEL_SECRET` or `CHANNEL_TOKEN` logs one warning and leaves weather endpoints available while LINE callbacks are disabled. SIGINT and SIGTERM trigger graceful shutdown, with a 25-second total deadline for HTTP requests and pending LINE work. Export `.env` manually with `set -a; . ./.env; set +a` before running. Tests must not use the network or environment variables. Run the local startup smoke check with `bash .github/scripts/smoke.sh`; it uses only a local fake weather API.
 
 ## Architecture
 
