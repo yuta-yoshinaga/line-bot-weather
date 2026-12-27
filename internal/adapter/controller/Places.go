@@ -2,7 +2,6 @@ package controller
 
 import (
 	"strings"
-	"unicode/utf8"
 )
 
 // place は、返信できる地名
@@ -94,8 +93,8 @@ var cities = []place{
 // otherPlaces は、表の地名を含むが別の土地を指す語
 var otherPlaces = strings.NewReplacer("東松山", "、", "浜松町", "、", "北広島", "、", "河内長野", "、", "金沢八景", "、", "金沢文庫", "、")
 
-// afterOita は、「大分」が地名のときに続く文字。「大分寒い」の「だいぶ」と区別する
-const afterOita = "県市のはでに、,。？?!！ 　\n天傘明今"
+// notOita は、「大分」が「だいぶ」と読まれる続き方
+var notOita = []string{"寒", "暖", "暑", "涼", "温", "冷", "蒸", "明る", "暗", "良", "よく", "よさ", "回復", "落ち着", "遅", "前", "違", "楽", "疲", "慣", "天気が良", "天気がよ", "天気が回復"}
 
 // findPlace は、文に含まれる地名を探す
 // 都道府県があれば、その中の都市だけを候補にする。「青森県横浜町」を横浜市としないため
@@ -145,8 +144,14 @@ func indexPlace(text, word string) int {
 			return -1
 		}
 		end := from + at + len(word)
-		next, _ := utf8.DecodeRuneInString(text[end:])
-		if end == len(text) || strings.ContainsRune(afterOita, next) {
+		isNotOita := false
+		for _, continuation := range notOita {
+			if strings.HasPrefix(text[end:], continuation) {
+				isNotOita = true
+				break
+			}
+		}
+		if !isNotOita {
 			return from + at
 		}
 		from = end
