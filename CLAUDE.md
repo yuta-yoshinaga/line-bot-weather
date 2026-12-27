@@ -83,7 +83,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 | `proc-kill-guard` | Rejects self-killing process-pattern commands such as `pkill -f` |
 | `unquoted-heredoc-backtick-guard` | Rejects backticks inside unquoted heredoc bodies |
 
-Always run `git commit` standalone — **never** chain it with `git add` using `&&`. Hooks inspect only commands starting with `git commit` and check the index before execution.
+Always run `git commit` standalone — **never** chain it with `git add` using `&&`. The empty-index, conflict-marker, format, lint, and test checks run only for commands starting with `git commit`, and they read the index before execution.
 
 ## Git
 
