@@ -92,3 +92,6 @@ jobs:
 
       - name: Show total coverage
         run: go tool cover -func=coverage.out | tail -n 1
+
+      - name: Smoke test
+        run: bash .github/scripts/smoke.sh

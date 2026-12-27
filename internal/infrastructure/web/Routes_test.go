@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -25,6 +26,8 @@ func (spy *weatherLineControllerSpy) GetWeatherLine(w http.ResponseWriter, _ *ht
 	spy.calls++
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (spy *weatherLineControllerSpy) Wait(context.Context) error { return nil }
 
 var _ controller.WeatherControllerIF = (*weatherControllerSpy)(nil)
 var _ controller.WeatherLineControllerIF = (*weatherLineControllerSpy)(nil)
