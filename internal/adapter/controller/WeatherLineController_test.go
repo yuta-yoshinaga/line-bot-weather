@@ -31,6 +31,37 @@ type replyRecord struct {
 	typeName                              string
 }
 
+func TestWeatherLineReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		found         bool
+		wantReply     string
+		wantWeather   bool
+		wantTomorrow  bool
+		wantUmbrella  bool
+	}{
+		{name: "place not found", message: "明日の東京", wantReply: weatherLineUsageGuidance},
+		{name: "tomorrow", message: "明日の大阪、傘", found: true, wantWeather: true, wantTomorrow: true, wantUmbrella: true},
+		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "asuka place is not tomorrow", message: "奈良県明日香村の天気", found: true, wantWeather: true},
+		{name: "tomorrow before asuka place", message: "明日の奈良県明日香村", found: true, wantWeather: true, wantTomorrow: true},
+		{name: "sun umbrella is not umbrella intent", message: "大阪、日傘いる？", found: true, wantWeather: true},
+		{name: "tomorrow in asu form", message: "あすの大阪", found: true, wantWeather: true, wantTomorrow: true},
+		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := new(usecase.WeatherInput)
+			reply, shouldGetWeather := weatherLineReply(tc.message, tc.found, input)
+			assert.Equal(t, tc.wantReply, reply)
+			assert.Equal(t, tc.wantWeather, shouldGetWeather)
+			assert.Equal(t, tc.wantTomorrow, input.Tomorrow)
+			assert.Equal(t, tc.wantUmbrella, input.Umbrella)
+		})
+	}
+}
+
 func signedRequest(secret string, body []byte, valid bool) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, "/callback", bytes.NewReader(body))
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -113,9 +144,9 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 	t.Run("text and location reply", func(t *testing.T) {
 		for _, tc := range []struct {
 			body                              []byte
-			city, lat, lon, reply, replyToken string
+			name, lat, lon, reply, replyToken string
 		}{
-			{eventBody(textEvent("text-reply", "user", "大阪の天気")), "osaka,JP", "", "", "forecast text", "text-reply"},
+			{eventBody(textEvent("text-reply", "user", "大阪の天気")), "大阪府（大阪市）", "34.69", "135.50", "forecast text", "text-reply"},
 			{eventBody(locationEvent("location-reply", "user", "title", "address", 34.7, 135.5)), "", "34.7", "135.5", "location forecast", "location-reply"},
 		} {
 			reset()
@@ -123,7 +154,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			var got usecase.WeatherInput
 			m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return(tc.reply).Once()
 			assert.Equal(t, 200, invoke(newController(m), tc.body, true).Code)
-			assert.Equal(t, tc.city, got.City)
+			assert.Equal(t, tc.name, got.Name)
 			assert.Equal(t, tc.lat, got.Lat)
 			assert.Equal(t, tc.lon, got.Lon)
 			assert.Equal(t, "appid-value", got.Appid)
@@ -138,8 +169,8 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		}
 	})
 	t.Run("unsupported text replies with usage guidance", func(t *testing.T) {
-		const guidance = "都道府県名（例: 大阪）か位置情報を送ると、その場所の天気をお知らせします。"
-		for _, input := range []string{"こんにちは", "今日の東京"} {
+		const guidance = "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。"
+		for _, input := range []string{"こんにちは"} {
 			t.Run(input, func(t *testing.T) {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
@@ -161,22 +192,59 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		r := getRecords()
 		require.Len(t, r, 2)
 		assert.Equal(t, "guidance-token", r[0].replyToken)
-		assert.Equal(t, "都道府県名（例: 大阪）か位置情報を送ると、その場所の天気をお知らせします。", r[0].text)
+		assert.Equal(t, "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。", r[0].text)
 		assert.Equal(t, "osaka-token", r[1].replyToken)
 		assert.Equal(t, "大阪の天気", r[1].text)
 		m.AssertExpectations(t)
 	})
-	t.Run("Tokyo-prefixed text uses Tokyo weather", func(t *testing.T) {
+	t.Run("place name in the middle of the text is found", func(t *testing.T) {
 		reset()
 		m := mockusecase.NewWeatherInteractorMock()
 		var got usecase.WeatherInput
 		m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return("東京の天気").Once()
-		assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("tokyo-token", "user", "東京都の天気")), true).Code)
-		assert.Equal(t, "tokyo,JP", got.City)
+		assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("tokyo-token", "user", "今日の東京")), true).Code)
+		assert.Equal(t, "東京都", got.Name)
 		r := getRecords()
 		require.Len(t, r, 1)
 		assert.Equal(t, "tokyo-token", r[0].replyToken)
+		assert.Equal(t, "東京の天気", r[0].text)
 		m.AssertExpectations(t)
+	})
+	t.Run("tomorrow and umbrella intent", func(t *testing.T) {
+		for _, tc := range []struct {
+			text string
+			want usecase.WeatherInput
+			call bool
+		}{
+			{"明日の大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true}, true},
+			{"大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Umbrella: true}, true},
+			{"明日の大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true, Umbrella: true}, true},
+			{"あしたの横浜", usecase.WeatherInput{Name: "横浜市", Lat: "35.45", Lon: "139.64", Appid: "appid-value", Tomorrow: true}, true},
+			{"明後日の大阪", usecase.WeatherInput{}, false}, {"あさっての大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
+		} {
+			t.Run(tc.text, func(t *testing.T) {
+				reset()
+				m := mockusecase.NewWeatherInteractorMock()
+				if tc.call {
+					m.On("GetCurrentWeather", mock.Anything).Return("reply").Once()
+				}
+				assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("intent-token", "user", tc.text)), true).Code)
+				if tc.call {
+					m.AssertCalled(t, "GetCurrentWeather", &tc.want)
+					assert.Equal(t, "reply", getRecords()[0].text)
+				} else {
+					m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+					records := getRecords()
+					require.Len(t, records, 1)
+					if strings.Contains(tc.text, "明後日") || strings.Contains(tc.text, "あさって") {
+						assert.Equal(t, "お知らせできるのは、今と明日の天気です。", records[0].text)
+					} else {
+						assert.Equal(t, weatherLineUsageGuidance, records[0].text)
+					}
+				}
+				m.AssertExpectations(t)
+			})
+		}
 	})
 	t.Run("ignored events", func(t *testing.T) {
 		for _, event := range []string{textEvent(strings.Repeat("0", 32), "u", "x"), locationEvent(strings.Repeat("0", 32), "u", "t", "a", 1, 2), `{"type":"follow","replyToken":"follow-token","source":{"type":"user","userId":"u"},"timestamp":0}`, `{"type":"message","replyToken":"sticker-token","source":{"type":"user","userId":"u"},"timestamp":0,"message":{"type":"sticker","id":"3","packageId":"1","stickerId":"1"}}`} {
@@ -204,8 +272,8 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			first, second string
 			want          []usecase.WeatherInput
 		}{
-			{"text then location", textEvent("text-token", "u", "大阪"), locationEvent("location-token", "u", "title", "address", 34.7, 135.5), []usecase.WeatherInput{{City: "osaka,JP", Appid: "appid-value"}, {Lat: "34.7", Lon: "135.5", Appid: "appid-value"}}},
-			{"location then text", locationEvent("location-token", "u", "title", "address", 34.7, 135.5), textEvent("text-token", "u", "大阪"), []usecase.WeatherInput{{Lat: "34.7", Lon: "135.5", Appid: "appid-value"}, {City: "osaka,JP", Appid: "appid-value"}}},
+			{"text then location", textEvent("text-token", "u", "大阪"), locationEvent("location-token", "u", "title", "address", 34.7, 135.5), []usecase.WeatherInput{{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value"}, {Lat: "34.7", Lon: "135.5", Appid: "appid-value"}}},
+			{"location then text", locationEvent("location-token", "u", "title", "address", 34.7, 135.5), textEvent("text-token", "u", "大阪"), []usecase.WeatherInput{{Lat: "34.7", Lon: "135.5", Appid: "appid-value"}, {Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value"}}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				reset()
@@ -232,7 +300,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			}).Return("reply").Once()
 			response := invoke(newController(m), eventBody(invalidEvent+","+textEvent("valid-token", "u", "大阪")), true)
 			assert.Equal(t, 200, response.Code)
-			assert.Equal(t, []usecase.WeatherInput{{City: "osaka,JP", Appid: "appid-value"}}, got)
+			assert.Equal(t, []usecase.WeatherInput{{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value"}}, got)
 			r := getRecords()
 			require.Len(t, r, 1)
 			assert.Equal(t, "valid-token", r[0].replyToken)
@@ -253,7 +321,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			defer log.SetOutput(old)
 			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
 			assert.Contains(t, logs.String(), "LINE reply failed: status 500: Invalid reply token")
-			for _, marker := range []string{"REPLYTEXTMARK", "都道府県名", "TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
+			for _, marker := range []string{"REPLYTEXTMARK", weatherLineUsageGuidance, "地名", "TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
 				assert.NotContains(t, logs.String(), marker)
 			}
 		}
@@ -418,16 +486,6 @@ func TestWeatherLineController_DoesNotLogMalformedBody(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
 	assert.NotContains(t, string(output)+logs.String(), marker)
 	m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
-}
-
-func TestGetCityNameASCII(t *testing.T) {
-	tests := []struct{ input, want string }{
-		{"北海道", "hokkaido,JP"}, {"青森", "aomori,JP"}, {"岩手", "iwate,JP"}, {"宮城", "miyagi,JP"}, {"秋田", "akita,JP"}, {"山形", "yamagata,JP"}, {"福島", "fukushima,JP"},
-		{"茨城", "ibaraki,JP"}, {"栃木", "tochigi,JP"}, {"群馬", "gunma,JP"}, {"埼玉", "saitama,JP"}, {"千葉", "chiba,JP"}, {"東京", "tokyo,JP"}, {"神奈川", "kanagawa,JP"}, {"新潟", "niigata,JP"}, {"富山", "toyama,JP"}, {"石川", "ishikawa,JP"}, {"福井", "fukui,JP"}, {"山梨", "yamanashi,JP"}, {"長野", "nagano,JP"}, {"岐阜", "gifu,JP"}, {"静岡", "shizuoka,JP"}, {"愛知", "aichi,JP"}, {"三重", "mie,JP"}, {"滋賀", "shiga,JP"}, {"京都", "kyoto,JP"}, {"大阪", "osaka,JP"}, {"兵庫", "hyogo,JP"}, {"奈良", "nara,JP"}, {"和歌山", "wakayama,JP"}, {"鳥取", "tottori,JP"}, {"島根", "shimane,JP"}, {"岡山", "okayama,JP"}, {"広島", "hiroshima,JP"}, {"山口", "yamaguchi,JP"}, {"徳島", "tokushima,JP"}, {"香川", "kagawa,JP"}, {"愛媛", "ehime,JP"}, {"高知", "kochi,JP"}, {"福岡", "fukuoka,JP"}, {"佐賀", "saga,JP"}, {"長崎", "nagasaki,JP"}, {"熊本", "kumamoto,JP"}, {"大分", "oita,JP"}, {"宮崎", "miyazaki,JP"}, {"鹿児島", "kagoshima,JP"}, {"沖縄", "okinawa,JP"}, {"該当なし", ""}, {"", ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.input, func(t *testing.T) { assert.Equal(t, tc.want, getCityNameASCII(tc.input)) })
-	}
 }
 
 func TestWeatherLineController_DoesNotLogPersonalData(t *testing.T) {

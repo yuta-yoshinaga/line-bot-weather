@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-LINE chatbot in Go that receives a location (Japanese prefecture name or current coordinates) and returns the current weather forecast from the OpenWeatherMap API. Deployed on Render with separate development and production environments. Module: `github.com/yuta-yoshinaga/line-bot-weather`.
+LINE chatbot in Go that receives a location (Japanese prefecture or major city name, or current coordinates) and returns current weather or tomorrow's forecast with umbrella guidance from the OpenWeatherMap API. Deployed on Render with separate development and production environments. Module: `github.com/yuta-yoshinaga/line-bot-weather`.
 
 ## Requirements
 

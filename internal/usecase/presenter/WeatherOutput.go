@@ -6,4 +6,7 @@ import "github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
 type WeatherOutput struct {
 	Weather  *domain.CurrentWeather
 	Forecast *domain.Forecast
+	Name     string
+	Tomorrow bool
+	Umbrella bool
 }

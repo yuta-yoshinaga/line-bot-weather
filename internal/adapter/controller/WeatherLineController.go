@@ -16,7 +16,8 @@ import (
 	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
 )
 
-const weatherLineUsageGuidance = "都道府県名（例: 大阪）か位置情報を送ると、その場所の天気をお知らせします。"
+const weatherLineUsageGuidance = "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。"
+const weatherLineUnsupportedDate = "お知らせできるのは、今と明日の天気です。"
 const weatherLineHTTPTimeout = 10 * time.Second
 
 // WeatherLineController LINE天気情報取得コントローラ
@@ -97,9 +98,14 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		if messageEvent.ReplyToken == "00000000000000000000000000000000" {
 			return
 		}
-		input.City = getCityNameASCII(message.Text)
-		reply := weatherLineUsageGuidance
-		if input.City != "" {
+		selectedPlace, found := findPlace(message.Text)
+		if found {
+			input.Name = selectedPlace.name
+			input.Lat = selectedPlace.lat
+			input.Lon = selectedPlace.lon
+		}
+		reply, shouldGetWeather := weatherLineReply(message.Text, found, input)
+		if shouldGetWeather {
 			reply = weatherController.interactor.GetCurrentWeather(input)
 		}
 		replyText(bot, messageEvent.ReplyToken, reply)
@@ -112,6 +118,21 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
 		replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetCurrentWeather(input))
 	}
+}
+
+// weatherLineReply は受信文から天気取得の要否と固定返信を決める。
+func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (string, bool) {
+	if !found {
+		return weatherLineUsageGuidance, false
+	}
+	intentText := strings.ReplaceAll(message, "明日香", "")
+	intentText = strings.ReplaceAll(intentText, "日傘", "")
+	if strings.Contains(intentText, "明後日") || strings.Contains(intentText, "あさって") || strings.Contains(intentText, "明々後日") || strings.Contains(intentText, "明明後日") {
+		return weatherLineUnsupportedDate, false
+	}
+	input.Tomorrow = strings.Contains(intentText, "明日") || strings.Contains(intentText, "あした") || strings.Contains(intentText, "あすの")
+	input.Umbrella = strings.Contains(intentText, "傘")
+	return "", true
 }
 
 // replyText は、テキストを返信する
@@ -133,104 +154,4 @@ func replyText(bot *messaging_api.MessagingApiAPI, replyToken string, text strin
 	}
 	_ = json.NewDecoder(res.Body).Decode(&body)
 	log.Printf("LINE reply failed: status %d: %s", res.StatusCode, body.Message)
-}
-
-func getCityNameASCII(text string) string {
-	res := ""
-	if strings.HasPrefix(text, "北海道") {
-		res = "hokkaido,JP"
-	} else if strings.HasPrefix(text, "青森") {
-		res = "aomori,JP"
-	} else if strings.HasPrefix(text, "岩手") {
-		res = "iwate,JP"
-	} else if strings.HasPrefix(text, "宮城") {
-		res = "miyagi,JP"
-	} else if strings.HasPrefix(text, "秋田") {
-		res = "akita,JP"
-	} else if strings.HasPrefix(text, "山形") {
-		res = "yamagata,JP"
-	} else if strings.HasPrefix(text, "福島") {
-		res = "fukushima,JP"
-	} else if strings.HasPrefix(text, "茨城") {
-		res = "ibaraki,JP"
-	} else if strings.HasPrefix(text, "栃木") {
-		res = "tochigi,JP"
-	} else if strings.HasPrefix(text, "群馬") {
-		res = "gunma,JP"
-	} else if strings.HasPrefix(text, "埼玉") {
-		res = "saitama,JP"
-	} else if strings.HasPrefix(text, "千葉") {
-		res = "chiba,JP"
-	} else if strings.HasPrefix(text, "東京") {
-		res = "tokyo,JP"
-	} else if strings.HasPrefix(text, "神奈川") {
-		res = "kanagawa,JP"
-	} else if strings.HasPrefix(text, "新潟") {
-		res = "niigata,JP"
-	} else if strings.HasPrefix(text, "富山") {
-		res = "toyama,JP"
-	} else if strings.HasPrefix(text, "石川") {
-		res = "ishikawa,JP"
-	} else if strings.HasPrefix(text, "福井") {
-		res = "fukui,JP"
-	} else if strings.HasPrefix(text, "山梨") {
-		res = "yamanashi,JP"
-	} else if strings.HasPrefix(text, "長野") {
-		res = "nagano,JP"
-	} else if strings.HasPrefix(text, "岐阜") {
-		res = "gifu,JP"
-	} else if strings.HasPrefix(text, "静岡") {
-		res = "shizuoka,JP"
-	} else if strings.HasPrefix(text, "愛知") {
-		res = "aichi,JP"
-	} else if strings.HasPrefix(text, "三重") {
-		res = "mie,JP"
-	} else if strings.HasPrefix(text, "滋賀") {
-		res = "shiga,JP"
-	} else if strings.HasPrefix(text, "京都") {
-		res = "kyoto,JP"
-	} else if strings.HasPrefix(text, "大阪") {
-		res = "osaka,JP"
-	} else if strings.HasPrefix(text, "兵庫") {
-		res = "hyogo,JP"
-	} else if strings.HasPrefix(text, "奈良") {
-		res = "nara,JP"
-	} else if strings.HasPrefix(text, "和歌山") {
-		res = "wakayama,JP"
-	} else if strings.HasPrefix(text, "鳥取") {
-		res = "tottori,JP"
-	} else if strings.HasPrefix(text, "島根") {
-		res = "shimane,JP"
-	} else if strings.HasPrefix(text, "岡山") {
-		res = "okayama,JP"
-	} else if strings.HasPrefix(text, "広島") {
-		res = "hiroshima,JP"
-	} else if strings.HasPrefix(text, "山口") {
-		res = "yamaguchi,JP"
-	} else if strings.HasPrefix(text, "徳島") {
-		res = "tokushima,JP"
-	} else if strings.HasPrefix(text, "香川") {
-		res = "kagawa,JP"
-	} else if strings.HasPrefix(text, "愛媛") {
-		res = "ehime,JP"
-	} else if strings.HasPrefix(text, "高知") {
-		res = "kochi,JP"
-	} else if strings.HasPrefix(text, "福岡") {
-		res = "fukuoka,JP"
-	} else if strings.HasPrefix(text, "佐賀") {
-		res = "saga,JP"
-	} else if strings.HasPrefix(text, "長崎") {
-		res = "nagasaki,JP"
-	} else if strings.HasPrefix(text, "熊本") {
-		res = "kumamoto,JP"
-	} else if strings.HasPrefix(text, "大分") {
-		res = "oita,JP"
-	} else if strings.HasPrefix(text, "宮崎") {
-		res = "miyazaki,JP"
-	} else if strings.HasPrefix(text, "鹿児島") {
-		res = "kagoshima,JP"
-	} else if strings.HasPrefix(text, "沖縄") {
-		res = "okinawa,JP"
-	}
-	return res
 }

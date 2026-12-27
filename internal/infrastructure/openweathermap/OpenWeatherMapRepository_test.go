@@ -182,10 +182,10 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		assert.Equal(t, "/data/2.5/forecast", gotPath)
 		assert.Equal(t, "q=Tokyo&appid=secret-key&cnt=8", gotQuery)
 		assert.Equal(t, []domain.ForecastEntry{
-			{Main: domain.ForecastMain{Temp: 296.76}, Pop: 0.32},
-			{Main: domain.ForecastMain{Temp: 295.45}, Pop: 0.33},
-			{Main: domain.ForecastMain{Temp: 292.46}, Pop: 0.7},
-			{Main: domain.ForecastMain{Temp: 294.93}, Pop: 0},
+			{Dt: 1661871600, Main: domain.ForecastMain{Temp: 296.76}, Pop: 0.32, Weather: []domain.Weather{{ID: 500, Main: "Rain", Description: "light rain", Icon: "10d"}}},
+			{Dt: 1661882400, Main: domain.ForecastMain{Temp: 295.45}, Pop: 0.33, Weather: []domain.Weather{{ID: 500, Main: "Rain", Description: "light rain", Icon: "10n"}}},
+			{Dt: 1661893200, Main: domain.ForecastMain{Temp: 292.46}, Pop: 0.7, Weather: []domain.Weather{{ID: 500, Main: "Rain", Description: "light rain", Icon: "10n"}}},
+			{Dt: 1662292800, Main: domain.ForecastMain{Temp: 294.93}, Pop: 0, Weather: []domain.Weather{{ID: 804, Main: "Clouds", Description: "overcast clouds", Icon: "04d"}}},
 		}, forecast.List)
 	})
 
