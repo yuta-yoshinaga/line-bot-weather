@@ -118,6 +118,8 @@ cmd/server → internal/infrastructure → internal/adapter → internal/usecase
 
 [Render](https://render.com/) で動かしています。push したコミットの GitHub のチェックがすべて成功すると、自動でデプロイされます。
 
+設定の記録は [`render.yaml`](render.yaml) にあります。Render には取り込んでいないため、変更しても設定は変わりません。
+
 | 環境 | ブランチ | URL |
 |---|---|---|
 | 本番 | `master` | <https://line-bot-weather-zif0.onrender.com/> |
