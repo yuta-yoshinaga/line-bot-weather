@@ -48,7 +48,7 @@ weather_calls() { grep -c 'OpenWeatherMap status' "$tmp/app.log" || true; }
 cat >"$tmp/api.py" <<'PY'
 import http.server, json, os, sys
 
-WEATHER = {"name": "FAKE", "weather": [{"id": 800, "description": "晴れ"}], "main": {"temp": 6.5}}
+WEATHER = {"name": "FAKE", "weather": [{"id": 800, "description": "晴れ"}], "main": {"temp": 6.5, "feels_like": 5.6, "humidity": 45}, "wind": {"speed": 2.6}}
 FORECAST = {"list": [{"main": {"temp": 9.1}, "pop": 0.4}, {"main": {"temp": 3.2}, "pop": 0.1}]}
 
 
@@ -83,7 +83,7 @@ export WEATHER_URL="http://127.0.0.1:$api_port/data/2.5/weather" PORT="$app_port
 start_app
 
 [[ $(body /healthz) == ok ]] || fail "/healthz did not return ok"
-current='東京都の現在の天気は晴れ、気温は7°です。'
+current='東京都の現在の天気は晴れ、気温は7°（体感6°）、湿度45%、風速3m/sです。'
 [[ $(body /) == "$current"$'\n''これから24時間の最高気温は9°、最低気温は3°、降水確率は最大40%です。'* ]] || fail "/ returned: $(body /)"
 [[ $(body /) == "$current"$'\n''これから24時間の最高気温は9°'* ]] || fail "the second / returned: $(body /)"
 [[ $(weather_calls) == 2 ]] || fail "two requests for / made $(weather_calls) weather API calls instead of 2"

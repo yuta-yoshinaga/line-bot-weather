@@ -1,6 +1,10 @@
 package presenter
 
-import "github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
+import (
+	"time"
+
+	"github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
+)
 
 // WeatherOutput 天気情報取得アウトプットデータ
 type WeatherOutput struct {
@@ -9,4 +13,5 @@ type WeatherOutput struct {
 	Name     string
 	Day      int
 	Umbrella UmbrellaAdvice
+	Location *time.Location
 }

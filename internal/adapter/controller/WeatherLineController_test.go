@@ -12,7 +12,9 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,9 +32,11 @@ import (
 type replyRecord struct {
 	path, authorization, replyToken, text string
 	typeName                              string
+	quickReply                            json.RawMessage
 }
 
 func TestWeatherLineReply(t *testing.T) {
+	assert.Equal(t, "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。\n「明日の大阪」「大阪、傘いる？」のようにも聞けます。", weatherLineUsageGuidance)
 	for _, tc := range []struct {
 		name, message string
 		found         bool
@@ -44,14 +48,14 @@ func TestWeatherLineReply(t *testing.T) {
 	}{
 		{name: "place not found", message: "明日の東京", wantReply: weatherLineUsageGuidance, wantKind: "guidance"},
 		{name: "tomorrow", message: "明日の大阪、傘", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1, wantUmbrella: true},
-		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
-		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
+		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantWeather: true, wantKind: "day2", wantDay: 2},
+		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantWeather: true, wantKind: "day2", wantDay: 2},
 		{name: "asuka place is not tomorrow", message: "奈良県明日香村の天気", found: true, wantWeather: true, wantKind: "now"},
 		{name: "tomorrow before asuka place", message: "明日の奈良県明日香村", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1},
 		{name: "sun umbrella is not umbrella intent", message: "大阪、日傘いる？", found: true, wantWeather: true, wantKind: "now"},
 		{name: "tomorrow in asu form", message: "あすの大阪", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1},
-		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
-		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
+		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantWeather: true, wantKind: "day3", wantDay: 3},
+		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantWeather: true, wantKind: "day3", wantDay: 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := new(usecase.WeatherInput)
@@ -83,8 +87,93 @@ func textEvent(token, user, value string) string {
 	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0,"message":{"type":"text","id":"1","text":%q}}`, token, user, value)
 }
 
+func sourcedTextEvent(token, sourceType, sourceID, value string) string {
+	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":%q,"%s":%q},"timestamp":0,"message":{"type":"text","id":"1","text":%q}}`, token, sourceType, map[string]string{"group": "groupId", "room": "roomId"}[sourceType], sourceID, value)
+}
+
+func stickerEvent(token, user string) string {
+	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0,"message":{"type":"sticker","id":"3","packageId":"1","stickerId":"1"}}`, token, user)
+}
+
+func sourcedLocationEvent(token, sourceType, sourceID string, lat, lon float64) string {
+	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":%q,"%s":%q},"timestamp":0,"message":{"type":"location","id":"2","title":"title","address":"address","latitude":%v,"longitude":%v}}`, token, sourceType, map[string]string{"group": "groupId", "room": "roomId"}[sourceType], sourceID, lat, lon)
+}
+
+func sourcedPostbackEvent(token, sourceType, sourceID, data string) string {
+	return fmt.Sprintf(`{"type":"postback","replyToken":%q,"source":{"type":%q,"%s":%q},"timestamp":0,"postback":{"data":%q}}`, token, sourceType, map[string]string{"group": "groupId", "room": "roomId"}[sourceType], sourceID, data)
+}
+
+func followEvent(token, user string) string {
+	return fmt.Sprintf(`{"type":"follow","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0}`, token, user)
+}
+
 func locationEvent(token, user, title, address string, lat, lon float64) string {
 	return fmt.Sprintf(`{"type":"message","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0,"message":{"type":"location","id":"2","title":%q,"address":%q,"latitude":%v,"longitude":%v}}`, token, user, title, address, lat, lon)
+}
+
+func postbackEvent(token, user, data string, redelivery bool) string {
+	return fmt.Sprintf(`{"type":"postback","replyToken":%q,"source":{"type":"user","userId":%q},"timestamp":0,"deliveryContext":{"isRedelivery":%t},"postback":{"data":%q}}`, token, user, redelivery, data)
+}
+
+func assertQuickReply(t *testing.T, raw json.RawMessage, lat, lon string) {
+	t.Helper()
+	var quickReply struct {
+		Items []struct {
+			Type   string `json:"type"`
+			Action struct {
+				Type        string `json:"type"`
+				Label       string `json:"label"`
+				Data        string `json:"data"`
+				DisplayText string `json:"displayText"`
+			} `json:"action"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &quickReply))
+	require.Len(t, quickReply.Items, 3)
+	for i, want := range []struct {
+		label, display string
+		day            int
+		umbrella       string
+	}{{"明日", "明日の天気", 1, "0"}, {"明後日", "明後日の天気", 2, "0"}, {"傘いる？", "傘いる？", 0, "1"}} {
+		item := quickReply.Items[i]
+		assert.Equal(t, "action", item.Type)
+		assert.Equal(t, "postback", item.Action.Type)
+		assert.Equal(t, want.label, item.Action.Label)
+		assert.Equal(t, want.display, item.Action.DisplayText)
+		values, err := url.ParseQuery(item.Action.Data)
+		require.NoError(t, err)
+		assert.Equal(t, lat, values.Get("lat"))
+		assert.Equal(t, lon, values.Get("lon"))
+		assert.Equal(t, strconv.Itoa(want.day), values.Get("day"))
+		assert.Equal(t, want.umbrella, values.Get("umbrella"))
+	}
+}
+
+func assertGuidanceQuickReply(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+	var got struct {
+		Items []struct {
+			Type   string `json:"type"`
+			Action struct {
+				Type  string `json:"type"`
+				Label string `json:"label"`
+				Text  string `json:"text"`
+			} `json:"action"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &got))
+	require.Len(t, got.Items, 4)
+	for i, want := range []struct{ typ, label, text string }{
+		{"location", "位置情報を送る", ""},
+		{"message", "大阪の天気", "大阪の天気"},
+		{"message", "明日の大阪", "明日の大阪"},
+		{"message", "大阪、傘いる？", "大阪、傘いる？"},
+	} {
+		assert.Equal(t, "action", got.Items[i].Type)
+		assert.Equal(t, want.typ, got.Items[i].Action.Type)
+		assert.Equal(t, want.label, got.Items[i].Action.Label)
+		assert.Equal(t, want.text, got.Items[i].Action.Text)
+	}
 }
 
 func TestWeatherLineController_GetWeatherLine(t *testing.T) {
@@ -96,14 +185,15 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		var payload struct {
 			ReplyToken string `json:"replyToken"`
 			Messages   []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type       string          `json:"type"`
+				Text       string          `json:"text"`
+				QuickReply json.RawMessage `json:"quickReply"`
 			} `json:"messages"`
 		}
 		requestBody, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(requestBody, &payload)
 		mu.Lock()
-		records = append(records, replyRecord{r.URL.Path, r.Header.Get("Authorization"), payload.ReplyToken, payload.Messages[0].Text, payload.Messages[0].Type})
+		records = append(records, replyRecord{r.URL.Path, r.Header.Get("Authorization"), payload.ReplyToken, payload.Messages[0].Text, payload.Messages[0].Type, payload.Messages[0].QuickReply})
 		currentStatus := status
 		mu.Unlock()
 		w.WriteHeader(currentStatus)
@@ -130,18 +220,96 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		return w
 	}
 
+	t.Run("guidance follow and sticker share quick replies", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, event, want string
+		}{{"guidance", textEvent("guidance-token", "user", "こんにちは"), weatherLineUsageGuidance}, {"follow", followEvent("follow-token", "user"), "友だち追加ありがとうございます。\n" + weatherLineUsageGuidance}, {"sticker", stickerEvent("sticker-token", "user"), weatherLineUsageGuidance}} {
+			t.Run(tc.name, func(t *testing.T) {
+				reset()
+				var logs bytes.Buffer
+				old := log.Writer()
+				log.SetOutput(&logs)
+				defer log.SetOutput(old)
+				m := mockusecase.NewWeatherInteractorMock()
+				assert.Equal(t, 200, invoke(newController(m), eventBody(tc.event), true).Code)
+				assert.Contains(t, logs.String(), "LINE reply: kind="+tc.name+" ok=true redelivery=false")
+				for _, private := range []string{"-token", "user", "こんにちは"} {
+					assert.NotContains(t, logs.String(), private)
+				}
+				records := getRecords()
+				require.Len(t, records, 1)
+				assert.Equal(t, tc.want, records[0].text)
+				assertGuidanceQuickReply(t, records[0].quickReply)
+				m.AssertNotCalled(t, "GetWeather", mock.Anything)
+			})
+		}
+	})
+	t.Run("zero token ignores follow and sticker", func(t *testing.T) {
+		for _, event := range []string{followEvent(strings.Repeat("0", 32), "user"), stickerEvent(strings.Repeat("0", 32), "user")} {
+			reset()
+			m := mockusecase.NewWeatherInteractorMock()
+			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
+			assert.Empty(t, getRecords())
+			m.AssertNotCalled(t, "GetWeather", mock.Anything)
+		}
+	})
+	t.Run("group and room text requires place and weather intent", func(t *testing.T) {
+		for _, sourceType := range []string{"group", "room"} {
+			for _, tc := range []struct {
+				text           string
+				reply, weather bool
+			}{
+				{"大阪", false, false}, {"大阪行きたい", false, false}, {"こんにちは", false, false}, {"傘忘れた", false, false}, {"奈良県明日香村", false, false}, {"今大阪にいる", false, false}, {"30日大阪行く", false, false}, {"来週大阪行く", false, false}, {"小雨のみとの予報です", false, false}, {"おはなは明日届く", false, false}, {"大阪 training", false, false}, {"大阪trainで行く", false, false}, {"大阪できょうだいと会う", false, false}, {"大阪のあすなろ", false, false},
+				{"大阪の天気", true, true}, {"おおさかのてんき", true, true}, {"明日の大阪", true, true}, {"大阪、傘いる？", true, true}, {"来週の大阪の天気", true, false},
+				{"あすの大阪", true, true}, {"きょうの大阪", true, true}, {"3日先の大阪", true, true}, {"weather in Osaka", true, true}, {"大阪、あすは？", true, true}, {"Osaka tomorrow", false, false}, {"本日の大阪", true, true},
+			} {
+				reset()
+				m := mockusecase.NewWeatherInteractorMock()
+				if tc.weather {
+					m.On("GetWeather", mock.Anything).Return("forecast").Once()
+				}
+				assert.Equal(t, 200, invoke(newController(m), eventBody(sourcedTextEvent("group-token", sourceType, "private-group-id", tc.text)), true).Code)
+				records := getRecords()
+				if tc.reply {
+					require.Len(t, records, 1)
+				} else {
+					assert.Empty(t, records)
+				}
+				if tc.text == "来週の大阪の天気" {
+					assert.Equal(t, weatherLineUnsupportedDate, records[0].text)
+				}
+				m.AssertExpectations(t)
+			}
+		}
+	})
+	t.Run("group location and location button still reply", func(t *testing.T) {
+		reset()
+		m := mockusecase.NewWeatherInteractorMock()
+		m.On("GetWeather", mock.Anything).Return("forecast").Twice()
+		body := eventBody(sourcedLocationEvent("group-location-token", "group", "private-group-id", 34.7, 135.5) + "," + sourcedPostbackEvent("group-button-token", "group", "private-group-id", makeLocationPostback("34.7", "135.5", 1, false)))
+		assert.Equal(t, 200, invoke(newController(m), body, true).Code)
+		records := getRecords()
+		require.Len(t, records, 2)
+		assert.Equal(t, "group-location-token", records[0].replyToken)
+		assert.Equal(t, "group-button-token", records[1].replyToken)
+		m.AssertExpectations(t)
+	})
+
 	t.Run("reply logs identify the request kind", func(t *testing.T) {
 		for _, tc := range []struct{ name, event, kind string }{
 			{"guidance", textEvent("reply-token", "user", "こんにちは"), "guidance"},
-			{"unsupported date", textEvent("reply-token", "user", "明後日の大阪"), "unsupported-date"},
+			{"unsupported date", textEvent("reply-token", "user", "来週の大阪"), "unsupported-date"},
 			{"now", textEvent("reply-token", "user", "大阪"), "now"},
 			{"tomorrow", textEvent("reply-token", "user", "明日の大阪"), "tomorrow"},
+			{"day 2", textEvent("reply-token", "user", "明後日の大阪"), "day2"},
+			{"day 3", textEvent("reply-token", "user", "しあさっての大阪"), "day3"},
+			{"day 4", textEvent("reply-token", "user", "4日後の大阪"), "day4"},
 			{"location", locationEvent("reply-token", "user", "title", "address", 1, 2), "location"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
-				if tc.kind == "now" || tc.kind == "tomorrow" || tc.kind == "location" {
+				if tc.kind == "now" || tc.kind == "tomorrow" || tc.kind == "day2" || tc.kind == "day3" || tc.kind == "day4" || tc.kind == "location" {
 					m.On("GetWeather", mock.Anything).Return("safe reply").Once()
 				}
 				var logs bytes.Buffer
@@ -221,11 +389,69 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			assert.Equal(t, tc.replyToken, r[0].replyToken)
 			assert.Equal(t, tc.reply, r[0].text)
 			assert.Equal(t, "text", r[0].typeName)
+			if tc.name == "" {
+				assertQuickReply(t, r[0].quickReply, "34.70", "135.50")
+			} else {
+				assert.Empty(t, r[0].quickReply)
+			}
 			m.AssertExpectations(t)
 		}
 	})
+	t.Run("postback quick reply returns the full forecast input", func(t *testing.T) {
+		for _, tc := range []struct {
+			label, display string
+			day            int
+			umbrella       bool
+			kind           string
+		}{
+			{"明日", "明日の天気", 1, false, "location-tomorrow"},
+			{"明後日", "明後日の天気", 2, false, "location-day2"},
+			{"傘いる？", "傘いる？", 0, true, "location-now"},
+		} {
+			t.Run(tc.kind, func(t *testing.T) {
+				reset()
+				data := makeLocationPostback("34.69", "135.50", tc.day, tc.umbrella)
+				m := mockusecase.NewWeatherInteractorMock()
+				var got usecase.WeatherInput
+				m.On("GetWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return("forecast response").Once()
+				c := newController(m)
+				var logs bytes.Buffer
+				old := log.Writer()
+				oldFlags := log.Flags()
+				log.SetFlags(0)
+				log.SetOutput(&logs)
+				defer func() { log.SetOutput(old); log.SetFlags(oldFlags) }()
+				assert.Equal(t, http.StatusOK, invoke(c, eventBody(postbackEvent("postback-token", "postback-user", data, true)), true).Code)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				assert.NoError(t, c.Wait(ctx))
+				assert.Equal(t, usecase.WeatherInput{Name: "", Lat: "34.69", Lon: "135.50", Day: tc.day, Umbrella: tc.umbrella, LocalDate: true}, got)
+				records := getRecords()
+				require.Len(t, records, 1)
+				assert.Equal(t, "postback-token", records[0].replyToken)
+				assert.Equal(t, "forecast response", records[0].text)
+				assertQuickReply(t, records[0].quickReply, "34.69", "135.50")
+				assert.Equal(t, "LINE reply: kind="+tc.kind+" ok=true redelivery=true\n", logs.String())
+				for _, private := range []string{"postback-token", "postback-user", data, "34.69", "135.50", "forecast response"} {
+					assert.NotContains(t, logs.String(), private)
+				}
+				m.AssertExpectations(t)
+			})
+		}
+	})
+	t.Run("invalid postback has no side effects", func(t *testing.T) {
+		reset()
+		m := mockusecase.NewWeatherInteractorMock()
+		c := newController(m)
+		assert.Equal(t, http.StatusOK, invoke(c, eventBody(postbackEvent("reply-secret", "user-secret", "invalid-private-data", false)), true).Code)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		assert.NoError(t, c.Wait(ctx))
+		m.AssertNotCalled(t, "GetWeather", mock.Anything)
+		assert.Empty(t, getRecords())
+	})
 	t.Run("unsupported text replies with usage guidance", func(t *testing.T) {
-		const guidance = "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。"
+		const guidance = weatherLineUsageGuidance
 		for _, input := range []string{"こんにちは"} {
 			t.Run(input, func(t *testing.T) {
 				reset()
@@ -236,6 +462,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 				require.Len(t, r, 1)
 				assert.Equal(t, "guidance-token", r[0].replyToken)
 				assert.Equal(t, guidance, r[0].text)
+				assertGuidanceQuickReply(t, r[0].quickReply)
 			})
 		}
 	})
@@ -248,7 +475,8 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		r := getRecords()
 		require.Len(t, r, 2)
 		assert.Equal(t, "guidance-token", r[0].replyToken)
-		assert.Equal(t, "地名（例: 大阪、横浜）か位置情報を送ると、その場所の天気をお知らせします。", r[0].text)
+		assert.Equal(t, weatherLineUsageGuidance, r[0].text)
+		assertGuidanceQuickReply(t, r[0].quickReply)
 		assert.Equal(t, "osaka-token", r[1].replyToken)
 		assert.Equal(t, "大阪の天気", r[1].text)
 		m.AssertExpectations(t)
@@ -276,7 +504,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			{"大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Umbrella: true}, true},
 			{"明日の大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 1, Umbrella: true}, true},
 			{"あしたの横浜", usecase.WeatherInput{Name: "横浜市", Lat: "35.45", Lon: "139.64", Day: 1}, true},
-			{"明後日の大阪", usecase.WeatherInput{}, false}, {"あさっての大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
+			{"明後日の大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 2}, true}, {"あさっての大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 2}, true}, {"4日後の札幌、傘いる？", usecase.WeatherInput{Name: "札幌市", Lat: "43.06", Lon: "141.35", Day: 4, Umbrella: true}, true}, {"来週の大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
 		} {
 			t.Run(tc.text, func(t *testing.T) {
 				reset()
@@ -292,8 +520,8 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 					m.AssertNotCalled(t, "GetWeather", mock.Anything)
 					records := getRecords()
 					require.Len(t, records, 1)
-					if strings.Contains(tc.text, "明後日") || strings.Contains(tc.text, "あさって") {
-						assert.Equal(t, "お知らせできるのは、今と明日の天気です。", records[0].text)
+					if strings.Contains(tc.text, "来週") {
+						assert.Equal(t, weatherLineUnsupportedDate, records[0].text)
 					} else {
 						assert.Equal(t, weatherLineUsageGuidance, records[0].text)
 					}
@@ -303,7 +531,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		}
 	})
 	t.Run("ignored events", func(t *testing.T) {
-		for _, event := range []string{textEvent(strings.Repeat("0", 32), "u", "x"), locationEvent(strings.Repeat("0", 32), "u", "t", "a", 1, 2), `{"type":"follow","replyToken":"follow-token","source":{"type":"user","userId":"u"},"timestamp":0}`, `{"type":"message","replyToken":"sticker-token","source":{"type":"user","userId":"u"},"timestamp":0,"message":{"type":"sticker","id":"3","packageId":"1","stickerId":"1"}}`} {
+		for _, event := range []string{textEvent(strings.Repeat("0", 32), "u", "x"), locationEvent(strings.Repeat("0", 32), "u", "t", "a", 1, 2), `{"type":"unfollow","source":{"type":"user","userId":"u"},"timestamp":0}`, `{"type":"message","replyToken":"image-token","source":{"type":"user","userId":"u"},"timestamp":0,"message":{"type":"image","id":"4","contentProvider":{"type":"line"}}}`, `{"type":"message","replyToken":"sticker-token","source":{"type":"group","groupId":"g","userId":"u"},"timestamp":0,"message":{"type":"sticker","id":"3","packageId":"1","stickerId":"1"}}`} {
 			reset()
 			m := mockusecase.NewWeatherInteractorMock()
 			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
