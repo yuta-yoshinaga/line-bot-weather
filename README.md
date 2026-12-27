@@ -148,6 +148,13 @@ Go のコードの説明は [godoc](https://yuta-yoshinaga.github.io/line-bot-we
 
 設定の記録は [`render.yaml`](render.yaml) にあります。Render には取り込んでいないため、変更しても設定は変わりません。
 
+デプロイの後は、動いているサーバーの応答を確かめます。LINE には何も送りません。
+
+```sh
+bash .github/scripts/verify.sh dev    # 開発環境
+bash .github/scripts/verify.sh prod   # 本番環境
+```
+
 | 環境 | ブランチ | URL |
 |---|---|---|
 | 本番 | `master` | <https://line-bot-weather-zif0.onrender.com/> |

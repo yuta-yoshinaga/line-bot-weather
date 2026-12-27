@@ -92,6 +92,7 @@ calls=$(weather_calls)
 [[ $(status "http://127.0.0.1:$app_port/nope") == 404 ]] || fail "/nope was not 404"
 [[ $(status -X POST -d '{}' "http://127.0.0.1:$app_port/callback") == 400 ]] || fail "an unsigned callback was not 400"
 [[ $(weather_calls) == "$calls" ]] || fail "a rejected request called the weather API"
+bash .github/scripts/verify.sh "http://127.0.0.1:$app_port" || fail "verify.sh reported a healthy server as broken"
 
 stop_app
 touch "$tmp/forecast-down"
@@ -103,6 +104,7 @@ wait "$api_pid" 2>/dev/null || true
 api_pid=
 start_app
 [[ $(body /) == 天気を取得できませんでした* ]] || fail "without the weather API, / returned: $(body /)"
+if bash .github/scripts/verify.sh "http://127.0.0.1:$app_port" >/dev/null; then fail "verify.sh missed that the weather was unavailable"; fi
 if grep -q KEYMARK "$tmp/app.log"; then
   echo "smoke test: the API key is in the log" >&2
   exit 1
