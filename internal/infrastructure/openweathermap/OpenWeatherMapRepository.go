@@ -54,6 +54,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetForecast(query strin
 	}
 	pathParts := strings.Split(strings.TrimSuffix(parsedURL.Path, "/"), "/")
 	if len(pathParts) == 0 || pathParts[len(pathParts)-1] != "weather" {
+		fmt.Println("Forecast skipped: WEATHER_URL does not end in /weather")
 		return nil
 	}
 	pathParts[len(pathParts)-1] = "forecast"

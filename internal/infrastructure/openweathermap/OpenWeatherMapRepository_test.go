@@ -193,7 +193,10 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		called := false
 		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 		defer server.Close()
-		assert.Nil(t, NewOpenWeatherMapRepository(server.URL+"/data/2.5/other").GetForecast("appid=secret-key"))
+		output := captureStdout(t, func() {
+			assert.Nil(t, NewOpenWeatherMapRepository(server.URL+"/data/2.5/other").GetForecast("appid=secret-key"))
+		})
+		assert.Equal(t, "Forecast skipped: WEATHER_URL does not end in /weather\n", output)
 		assert.False(t, called)
 	})
 
@@ -201,7 +204,10 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		name    string
 		handler http.HandlerFunc
 	}{
-		{name: "server error", handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }},
+		{name: "server error", handler: func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write(forecastJSON)
+		}},
 		{name: "invalid json", handler: func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "{") }},
 	}
 	for _, tt := range tests {
