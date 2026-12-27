@@ -37,7 +37,7 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 	currentlyRaining := false
 	if output.Umbrella {
 		for _, condition := range output.Weather.Weather {
-			currentlyRaining = currentlyRaining || condition.ID >= 200 && condition.ID <= 699
+			currentlyRaining = currentlyRaining || isRainOrSnow(condition.ID)
 		}
 	}
 	if output.Forecast == nil || len(output.Forecast.List) == 0 {
@@ -63,6 +63,8 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 		advice := umbrellaAdvice(roundedPop(maxPop))
 		if currentlyRaining {
 			advice = umbrellaAdvice(100)
+		} else if forecastHasRainOrSnow(output.Forecast.List) && roundedPop(maxPop) < 30 {
+			advice = umbrellaAdvice(30)
 		}
 		result += "\n" + advice
 	}
@@ -72,11 +74,13 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.WeatherOutput) string {
 	maxTemp, minTemp, maxPop := output.Forecast.List[0].Main.Temp, output.Forecast.List[0].Main.Temp, 0.0
 	var daytime *domain.ForecastEntry
+	forecastRainOrSnow := false
 	dayDistance := time.Duration(1<<63 - 1)
 	jst := time.FixedZone("JST", 9*60*60)
 	for i := range output.Forecast.List {
 		entry := output.Forecast.List[i]
 		maxTemp, minTemp, maxPop = max(maxTemp, entry.Main.Temp), min(minTemp, entry.Main.Temp), max(maxPop, entry.Pop)
+		forecastRainOrSnow = forecastRainOrSnow || hasRainOrSnow(entry.Weather)
 		if len(entry.Weather) == 0 {
 			continue
 		}
@@ -95,9 +99,38 @@ func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.W
 	}
 	text += forecastSummary("", maxTemp, minTemp, maxPop)
 	if output.Umbrella {
-		text += "\n" + umbrellaAdvice(roundedPop(maxPop))
+		advicePop := roundedPop(maxPop)
+		if forecastRainOrSnow && advicePop < 30 {
+			advicePop = 30
+		}
+		text += "\n" + umbrellaAdvice(advicePop)
 	}
 	return text
+}
+
+// isRainOrSnow は天気 ID が雨または雪の範囲かを返す。
+func isRainOrSnow(id int) bool {
+	return id >= 200 && id <= 699
+}
+
+// hasRainOrSnow は予報項目のいずれかが雨または雪かを返す。
+func hasRainOrSnow(weather []domain.Weather) bool {
+	for _, condition := range weather {
+		if isRainOrSnow(condition.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// forecastHasRainOrSnow は予報のいずれかに雨または雪があるかを返す。
+func forecastHasRainOrSnow(entries []domain.ForecastEntry) bool {
+	for _, entry := range entries {
+		if hasRainOrSnow(entry.Weather) {
+			return true
+		}
+	}
+	return false
 }
 
 // forecastSummary は予報期間の最高気温、最低気温、最大降水確率を文にする。

@@ -125,11 +125,13 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 	if !found {
 		return weatherLineUsageGuidance, false
 	}
-	if strings.Contains(message, "明後日") || strings.Contains(message, "あさって") {
+	intentText := strings.ReplaceAll(message, "明日香", "")
+	intentText = strings.ReplaceAll(intentText, "日傘", "")
+	if strings.Contains(intentText, "明後日") || strings.Contains(intentText, "あさって") || strings.Contains(intentText, "明々後日") || strings.Contains(intentText, "明明後日") {
 		return weatherLineUnsupportedDate, false
 	}
-	input.Tomorrow = strings.Contains(message, "明日") || strings.Contains(message, "あした")
-	input.Umbrella = strings.Contains(message, "傘")
+	input.Tomorrow = strings.Contains(intentText, "明日") || strings.Contains(intentText, "あした") || strings.Contains(intentText, "あすの")
+	input.Umbrella = strings.Contains(intentText, "傘")
 	return "", true
 }
 

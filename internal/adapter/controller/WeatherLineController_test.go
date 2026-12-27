@@ -44,6 +44,12 @@ func TestWeatherLineReply(t *testing.T) {
 		{name: "tomorrow", message: "明日の大阪、傘", found: true, wantWeather: true, wantTomorrow: true, wantUmbrella: true},
 		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
 		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "asuka place is not tomorrow", message: "奈良県明日香村の天気", found: true, wantWeather: true},
+		{name: "tomorrow before asuka place", message: "明日の奈良県明日香村", found: true, wantWeather: true, wantTomorrow: true},
+		{name: "sun umbrella is not umbrella intent", message: "大阪、日傘いる？", found: true, wantWeather: true},
+		{name: "tomorrow in asu form", message: "あすの大阪", found: true, wantWeather: true, wantTomorrow: true},
+		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
+		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := new(usecase.WeatherInput)

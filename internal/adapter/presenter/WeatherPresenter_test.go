@@ -113,6 +113,18 @@ func TestWeatherPresenter_TomorrowAndUmbrella(t *testing.T) {
 }
 
 func TestWeatherPresenter_CurrentUmbrellaForecast(t *testing.T) {
+	t.Run("forecast rain and snow IDs recommend an umbrella for today", func(t *testing.T) {
+		out := &usecasepresenter.WeatherOutput{Umbrella: true, Weather: &domain.CurrentWeather{Name: "大阪", Weather: []domain.Weather{{ID: 800, Description: "晴れ"}}}, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: 0, Weather: []domain.Weather{{ID: 600}}}}}}
+		assert.Contains(t, NewWeatherPresenter().GetWeatherText(out), "\n折りたたみ傘があると安心です。")
+	})
+	t.Run("forecast rain ID recommends an umbrella tomorrow under 30 percent", func(t *testing.T) {
+		out := &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Umbrella: true, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: .2, Weather: []domain.Weather{{ID: 500, Description: "雨"}}}}}}
+		assert.Contains(t, NewWeatherPresenter().GetWeatherText(out), "\n折りたたみ傘があると安心です。")
+	})
+	t.Run("50 percent remains recommended tomorrow with forecast rain", func(t *testing.T) {
+		out := &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Umbrella: true, Forecast: &domain.Forecast{List: []domain.ForecastEntry{{Pop: .5, Weather: []domain.Weather{{ID: 500, Description: "雨"}}}}}}
+		assert.Contains(t, NewWeatherPresenter().GetWeatherText(out), "\n傘を持っていくのがおすすめです。")
+	})
 	for _, tc := range []struct {
 		pop  float64
 		want string

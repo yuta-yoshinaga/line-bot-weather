@@ -8,6 +8,7 @@ import (
 	usecasepresenter "github.com/yuta-yoshinaga/line-bot-weather/internal/usecase/presenter"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 )
 
 // TestWeatherInteractor_GetCurrentWeather GetCurrentWeatherのテスト
@@ -107,7 +108,7 @@ func TestWeatherInteractor_TomorrowFiltersJSTDate(t *testing.T) {
 		interactor := NewWeatherInteractor(repo, pre)
 		interactor.now = func() time.Time { return now }
 		assert.Equal(t, "tomorrow", interactor.GetCurrentWeather(&WeatherInput{Appid: "key", Name: "大阪", Tomorrow: true}))
-		repo.AssertNotCalled(t, "GetCurrentWeather", assert.AnError)
+		repo.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
 		repo.AssertExpectations(t)
 	}
 }
