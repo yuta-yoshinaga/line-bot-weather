@@ -7,6 +7,6 @@ type WeatherOutput struct {
 	Weather  *domain.CurrentWeather
 	Forecast *domain.Forecast
 	Name     string
-	Tomorrow bool
-	Umbrella bool
+	Day      int
+	Umbrella UmbrellaAdvice
 }

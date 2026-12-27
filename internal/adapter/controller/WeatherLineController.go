@@ -30,17 +30,18 @@ type WeatherLineController struct {
 	ChannelSecret string
 	ChannelToken  string
 	clientOptions []messaging_api.MessagingApiAPIOption
+	replyTimeout  time.Duration
 	run           func(func()) // 応答後の処理の起動方法。試験では同期実行に差し替える
 	pending       *sync.WaitGroup
 }
 
 // NewWeatherLineController コンストラクタ
-func NewWeatherLineController(interactor usecase.WeatherInteractorIF, Appid string, ChannelSecret string, ChannelToken string) *WeatherLineController {
+func NewWeatherLineController(interactor usecase.WeatherInteractorIF, ChannelSecret string, ChannelToken string) *WeatherLineController {
 	weatherController := new(WeatherLineController)
 	weatherController.interactor = interactor
-	weatherController.Appid = Appid
 	weatherController.ChannelSecret = ChannelSecret
 	weatherController.ChannelToken = ChannelToken
+	weatherController.replyTimeout = weatherLineHTTPTimeout
 	weatherController.run = func(f func()) { go f() }
 	weatherController.pending = new(sync.WaitGroup)
 	return weatherController
@@ -54,7 +55,7 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	clientOptions := append([]messaging_api.MessagingApiAPIOption{messaging_api.WithHTTPClient(&http.Client{Timeout: weatherLineHTTPTimeout})}, weatherController.clientOptions...)
+	clientOptions := append([]messaging_api.MessagingApiAPIOption{messaging_api.WithHTTPClient(&http.Client{Timeout: weatherController.replyTimeout})}, weatherController.clientOptions...)
 	bot, err := messaging_api.NewMessagingApiAPI(weatherController.ChannelToken, clientOptions...)
 	if err != nil {
 		log.Print(err)
@@ -117,7 +118,6 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		return
 	}
 	input := new(usecase.WeatherInput)
-	input.Appid = weatherController.Appid
 	switch message := messageEvent.Message.(type) {
 	case webhook.TextMessageContent:
 		fmt.Println("LINE message: text")
@@ -132,7 +132,7 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		}
 		reply, shouldGetWeather, kind := weatherLineReply(message.Text, found, input)
 		if shouldGetWeather {
-			reply = weatherController.interactor.GetCurrentWeather(input)
+			reply = weatherController.interactor.GetWeather(input)
 		}
 		ok := replyText(bot, messageEvent.ReplyToken, reply)
 		logReply(kind, ok, messageEvent)
@@ -143,7 +143,7 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		}
 		input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
 		input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
-		ok := replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetCurrentWeather(input))
+		ok := replyText(bot, messageEvent.ReplyToken, weatherController.interactor.GetWeather(input))
 		logReply("location", ok, messageEvent)
 	}
 }
@@ -162,10 +162,13 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 	if strings.Contains(intentText, "明後日") || strings.Contains(intentText, "あさって") || strings.Contains(intentText, "明々後日") || strings.Contains(intentText, "明明後日") {
 		return weatherLineUnsupportedDate, false, "unsupported-date"
 	}
-	input.Tomorrow = strings.Contains(intentText, "明日") || strings.Contains(intentText, "あした") || strings.Contains(intentText, "あすの")
+	input.Day = 0
+	if strings.Contains(intentText, "明日") || strings.Contains(intentText, "あした") || strings.Contains(intentText, "あすの") {
+		input.Day = 1
+	}
 	input.Umbrella = strings.Contains(intentText, "傘")
 	kind := "now"
-	if input.Tomorrow {
+	if input.Day == 1 {
 		kind = "tomorrow"
 	}
 	return "", true, kind

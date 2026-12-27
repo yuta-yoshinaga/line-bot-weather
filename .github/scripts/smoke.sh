@@ -23,6 +23,24 @@ wait_for() { # wait_for <url>
   done
   fail "$1 did not become ready"
 }
+# 天気は 5 分使い回されるので、天気 API の状態を変える場面ごとにサーバーを起動し直す。ログは続けて残す
+start_app() {
+  APPID=KEYMARK "$tmp/app" >>"$tmp/app.log" 2>&1 &
+  app_pid=$!
+  wait_for "http://127.0.0.1:$app_port/healthz"
+}
+stop_app() {
+  kill -TERM "$app_pid"
+  for _ in $(seq 1 100); do
+    kill -0 "$app_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -0 "$app_pid" 2>/dev/null && fail "SIGTERM did not stop the server in 10 seconds"
+  local code=0
+  wait "$app_pid" || code=$?
+  app_pid=
+  [[ $code == 0 ]] || fail "SIGTERM exit code was $code"
+}
 body() { curl -s --max-time 15 "http://127.0.0.1:$app_port$1"; }
 status() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$@"; }
 weather_calls() { grep -c 'OpenWeatherMap status' "$tmp/app.log" || true; }
@@ -62,40 +80,35 @@ python3 "$tmp/api.py" "$api_port" "$tmp/forecast-down" &
 api_pid=$!
 wait_for "http://127.0.0.1:$api_port/"
 export WEATHER_URL="http://127.0.0.1:$api_port/data/2.5/weather" PORT="$app_port" CHANNEL_SECRET=secret CHANNEL_TOKEN=token
-APPID=KEYMARK "$tmp/app" >"$tmp/app.log" 2>&1 &
-app_pid=$!
-wait_for "http://127.0.0.1:$app_port/healthz"
+start_app
 
 [[ $(body /healthz) == ok ]] || fail "/healthz did not return ok"
 current='東京都の現在の天気は晴れ、気温は7°です。'
 [[ $(body /) == "$current"$'\n''これから24時間の最高気温は9°、最低気温は3°、降水確率は最大40%です。'* ]] || fail "/ returned: $(body /)"
+[[ $(body /) == "$current"$'\n''これから24時間の最高気温は9°'* ]] || fail "the second / returned: $(body /)"
+[[ $(weather_calls) == 2 ]] || fail "two requests for / made $(weather_calls) weather API calls instead of 2"
 
 calls=$(weather_calls)
 [[ $(status "http://127.0.0.1:$app_port/nope") == 404 ]] || fail "/nope was not 404"
 [[ $(status -X POST -d '{}' "http://127.0.0.1:$app_port/callback") == 400 ]] || fail "an unsigned callback was not 400"
 [[ $(weather_calls) == "$calls" ]] || fail "a rejected request called the weather API"
 
+stop_app
 touch "$tmp/forecast-down"
+start_app
 [[ $(body /) == "$current" ]] || fail "without a forecast, / returned: $(body /)"
+stop_app
 kill "$api_pid"
 wait "$api_pid" 2>/dev/null || true
 api_pid=
+start_app
 [[ $(body /) == 天気を取得できませんでした* ]] || fail "without the weather API, / returned: $(body /)"
 if grep -q KEYMARK "$tmp/app.log"; then
   echo "smoke test: the API key is in the log" >&2
   exit 1
 fi
 
-kill -TERM "$app_pid"
-for _ in $(seq 1 100); do
-  kill -0 "$app_pid" 2>/dev/null || break
-  sleep 0.1
-done
-kill -0 "$app_pid" 2>/dev/null && fail "SIGTERM did not stop the server in 10 seconds"
-code=0
-wait "$app_pid" || code=$?
-app_pid=
-[[ $code == 0 ]] || fail "SIGTERM exit code was $code"
+stop_app
 
 if APPID='' timeout 10 "$tmp/app" >"$tmp/missing.log" 2>&1; then fail "the server started without APPID"; fi
 grep -q APPID "$tmp/missing.log" || fail "the startup error does not name APPID"
