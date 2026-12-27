@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -72,9 +73,7 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 				if input.City != "" {
 					reply = weatherController.interactor.GetCurrentWeather(input)
 				}
-				if _, err = bot.ReplyMessage(&messaging_api.ReplyMessageRequest{ReplyToken: messageEvent.ReplyToken, Messages: []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: reply}}}); err != nil {
-					log.Print(err)
-				}
+				replyText(bot, messageEvent.ReplyToken, reply)
 			case webhook.LocationMessageContent:
 				fmt.Println("LINE message: location")
 				if messageEvent.ReplyToken == "00000000000000000000000000000000" {
@@ -83,12 +82,31 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 				input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
 				input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
 				reply := weatherController.interactor.GetCurrentWeather(input)
-				if _, err = bot.ReplyMessage(&messaging_api.ReplyMessageRequest{ReplyToken: messageEvent.ReplyToken, Messages: []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: reply}}}); err != nil {
-					log.Print(err)
-				}
+				replyText(bot, messageEvent.ReplyToken, reply)
 			}
 		}
 	}
+}
+
+// replyText は、テキストを返信する
+// 失敗したときのログには、LINE の応答本文を丸ごと残さず、状態コードとエラーの説明だけを残す
+func replyText(bot *messaging_api.MessagingApiAPI, replyToken string, text string) {
+	res, _, err := bot.ReplyMessageWithHttpInfo(&messaging_api.ReplyMessageRequest{
+		ReplyToken: replyToken,
+		Messages:   []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: text}},
+	})
+	if err == nil {
+		return
+	}
+	if res == nil {
+		log.Print("LINE reply failed: ", err)
+		return
+	}
+	var body struct {
+		Message string `json:"message"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&body)
+	log.Printf("LINE reply failed: status %d: %s", res.StatusCode, body.Message)
 }
 
 func getCityNameASCII(text string) string {

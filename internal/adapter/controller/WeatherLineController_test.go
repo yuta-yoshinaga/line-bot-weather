@@ -65,12 +65,18 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 				Text string `json:"text"`
 			} `json:"messages"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		requestBody, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(requestBody, &payload)
 		mu.Lock()
 		records = append(records, replyRecord{r.URL.Path, r.Header.Get("Authorization"), payload.ReplyToken, payload.Messages[0].Text, payload.Messages[0].Type})
 		currentStatus := status
 		mu.Unlock()
 		w.WriteHeader(currentStatus)
+		if currentStatus != http.StatusOK {
+			// 要求の内容がエラー応答に含まれていても、ログに残さないことを確かめる
+			_, _ = fmt.Fprintf(w, `{"message":"Invalid reply token","request":%s}`, requestBody)
+			return
+		}
 		_, _ = io.WriteString(w, `{}`)
 	}))
 	defer server.Close()
@@ -238,14 +244,14 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			status = http.StatusInternalServerError
 			mu.Unlock()
 			m := mockusecase.NewWeatherInteractorMock()
-			m.On("GetCurrentWeather", mock.Anything).Return("reply").Once()
+			m.On("GetCurrentWeather", mock.Anything).Return("REPLYTEXTMARK").Maybe()
 			var logs bytes.Buffer
 			old := log.Writer()
 			log.SetOutput(&logs)
 			defer log.SetOutput(old)
 			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
-			assert.Contains(t, logs.String(), "unexpected status code: 500")
-			for _, marker := range []string{"TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
+			assert.Contains(t, logs.String(), "LINE reply failed: status 500: Invalid reply token")
+			for _, marker := range []string{"REPLYTEXTMARK", "都道府県名", "TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
 				assert.NotContains(t, logs.String(), marker)
 			}
 		}
@@ -253,7 +259,6 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 }
 
 func TestWeatherLineController_RejectsMissingCredentials(t *testing.T) {
-	const marker = "credential-marker"
 	for _, tc := range []struct {
 		name, secret, token string
 	}{
@@ -271,8 +276,13 @@ func TestWeatherLineController_RejectsMissingCredentials(t *testing.T) {
 			c := NewWeatherLineController(m, "appid", tc.secret, tc.token)
 			c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 			w := httptest.NewRecorder()
-			c.GetWeatherLine(w, signedRequest(tc.secret, eventBody(textEvent("reply", "user", marker)), true))
+			var logs bytes.Buffer
+			oldLog := log.Writer()
+			log.SetOutput(&logs)
+			defer log.SetOutput(oldLog)
+			c.GetWeatherLine(w, signedRequest(tc.secret, eventBody(textEvent("reply", "user", "大阪")), true))
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
+			assert.Contains(t, logs.String(), "LINE channel secret or token is not set")
 			m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
 			assert.Zero(t, replies)
 		})
