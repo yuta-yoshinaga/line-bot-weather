@@ -100,3 +100,7 @@ Always run `git commit` standalone — **never** chain it with `git add` using `
 
 - [`.claude/rules/go.md`](.claude/rules/go.md) -- Rules while editing `**/*.go`
 - [`.agents/rules/`](.agents/rules/) -- Agent contract and Go rules (Japanese)
+
+- OpenWeatherMap credentials and request parameters are owned by `OpenWeatherMapRepository`; callers provide coordinates and forecast count.
+- `WeatherInteractor.GetWeather` selects current or tomorrow forecasts and computes umbrella advice; the presenter formats the supplied advice and reply text.
+- The LINE reply client has a 10-second default timeout. Tests may override the controller's private timeout to exercise timeout handling.

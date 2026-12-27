@@ -4,159 +4,160 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
-	usecasepresenter "github.com/yuta-yoshinaga/line-bot-weather/internal/usecase/presenter"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/yuta-yoshinaga/line-bot-weather/internal/domain"
+	usecasepresenter "github.com/yuta-yoshinaga/line-bot-weather/internal/usecase/presenter"
 )
 
-// TestWeatherInteractor_GetCurrentWeather GetCurrentWeatherのテスト
-func TestWeatherInteractor_GetCurrentWeather(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		mockRepo := NewOpenWeatherMapRepositoryMock()
-		mockRepo.On("GetCurrentWeather", "appid=&lang=ja&units=metric").Return(&domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}).Once()
-		mockRepo.On("GetForecast", "appid=&lang=ja&units=metric&cnt=8").Return((*domain.Forecast)(nil)).Once()
-
-		testWeatherOut := new(usecasepresenter.WeatherOutput)
-		testWeatherOut.Weather = &domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}
-		mockPre := usecasepresenter.NewWeatherPresenterMock()
-		mockPre.On("GetWeatherText", testWeatherOut).Return("東京都の現在の天気は晴れ、気温は15°です。").Once()
-
-		weatherInteractor := NewWeatherInteractor(mockRepo, mockPre)
-
-		input := new(WeatherInput)
-		currentWeather := weatherInteractor.GetCurrentWeather(input)
-		assert.Equal(t, "東京都の現在の天気は晴れ、気温は15°です。", currentWeather)
-		mockRepo.AssertCalled(t, "GetCurrentWeather", "appid=&lang=ja&units=metric")
-		mockRepo.AssertNumberOfCalls(t, "GetCurrentWeather", 1)
-		mockRepo.AssertCalled(t, "GetForecast", "appid=&lang=ja&units=metric&cnt=8")
-		mockPre.AssertCalled(t, "GetWeatherText", testWeatherOut)
-		mockPre.AssertNumberOfCalls(t, "GetWeatherText", 1)
-	})
-	t.Run("success", func(t *testing.T) {
-		mockRepo := NewOpenWeatherMapRepositoryMock()
-		mockRepo.On("GetCurrentWeather", "lat=Lat&lon=Lon&appid=Appid&lang=ja&units=metric").Return(&domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}).Once()
-		mockRepo.On("GetForecast", "lat=Lat&lon=Lon&appid=Appid&lang=ja&units=metric&cnt=8").Return((*domain.Forecast)(nil)).Once()
-
-		testWeatherOut := new(usecasepresenter.WeatherOutput)
-		testWeatherOut.Weather = &domain.CurrentWeather{Name: "表示名", Weather: []domain.Weather{{Description: "晴れ"}}}
-		mockPre := usecasepresenter.NewWeatherPresenterMock()
-		mockPre.On("GetWeatherText", testWeatherOut).Return("東京都の現在の天気は晴れ、気温は15°です。").Once()
-
-		weatherInteractor := NewWeatherInteractor(mockRepo, mockPre)
-
-		input := new(WeatherInput)
-		input.Appid = "Appid"
-		input.Name = "表示名"
-		input.Lat = "Lat"
-		input.Lon = "Lon"
-		currentWeather := weatherInteractor.GetCurrentWeather(input)
-		assert.Equal(t, "東京都の現在の天気は晴れ、気温は15°です。", currentWeather)
-		mockRepo.AssertCalled(t, "GetCurrentWeather", "lat=Lat&lon=Lon&appid=Appid&lang=ja&units=metric")
-		mockRepo.AssertNumberOfCalls(t, "GetCurrentWeather", 1)
-		mockRepo.AssertCalled(t, "GetForecast", "lat=Lat&lon=Lon&appid=Appid&lang=ja&units=metric&cnt=8")
-		mockPre.AssertCalled(t, "GetWeatherText", testWeatherOut)
-		mockPre.AssertNumberOfCalls(t, "GetWeatherText", 1)
-	})
-	t.Run("forecast reaches the presenter", func(t *testing.T) {
-		weather := &domain.CurrentWeather{Weather: []domain.Weather{{Description: "晴れ"}}}
-		forecast := &domain.Forecast{List: []domain.ForecastEntry{{Pop: 0.4}}}
-		repo := NewOpenWeatherMapRepositoryMock()
-		repo.On("GetCurrentWeather", "appid=&lang=ja&units=metric").Return(weather).Once()
-		repo.On("GetForecast", "appid=&lang=ja&units=metric&cnt=8").Return(forecast).Once()
-		pre := usecasepresenter.NewWeatherPresenterMock()
-		pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Weather: weather, Forecast: forecast}).Return("予報つき").Once()
-		assert.Equal(t, "予報つき", NewWeatherInteractor(repo, pre).GetCurrentWeather(new(WeatherInput)))
-		repo.AssertExpectations(t)
-		pre.AssertExpectations(t)
-	})
-	t.Run("forecast skipped without current weather", func(t *testing.T) {
-		for _, weather := range []*domain.CurrentWeather{nil, {}} {
-			repo := NewOpenWeatherMapRepositoryMock()
-			repo.On("GetCurrentWeather", "appid=&lang=ja&units=metric").Return(weather).Once()
-			repo.On("GetForecast", "appid=&lang=ja&units=metric&cnt=8").Return((*domain.Forecast)(nil)).Maybe()
-			pre := usecasepresenter.NewWeatherPresenterMock()
-			pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Weather: weather}).Return("unavailable").Once()
-			assert.Equal(t, "unavailable", NewWeatherInteractor(repo, pre).GetCurrentWeather(new(WeatherInput)))
-			repo.AssertNotCalled(t, "GetForecast", "appid=&lang=ja&units=metric&cnt=8")
-		}
-	})
-}
-
-func TestWeatherInteractor_TomorrowFiltersJSTDate(t *testing.T) {
-	jst := time.FixedZone("JST", 9*60*60)
-	for _, hour := range []int{0, 12, 23} {
-		now := time.Date(2025, 2, 10, hour, 59, 0, 0, jst)
-		if hour == 0 || hour == 12 {
-			now = time.Date(2025, 2, 10, hour, 0, 0, 0, jst)
-		}
-		entries := make([]domain.ForecastEntry, 0, 16)
-		for i := 0; i < 16; i++ {
-			at := time.Date(2025, 2, 10, 0, 0, 0, 0, jst).Add(time.Duration(i*3) * time.Hour)
-			pop, temp := 0.1, 5.0
-			if at.Day() != 11 {
-				pop, temp = 1, 99
-			}
-			entries = append(entries, domain.ForecastEntry{Dt: at.Unix(), Main: domain.ForecastMain{Temp: temp}, Pop: pop})
-		}
-		forecast := &domain.Forecast{List: entries}
-		repo := NewOpenWeatherMapRepositoryMock()
-		repo.On("GetForecast", "appid=key&lang=ja&units=metric&cnt=16").Return(forecast).Once()
-		pre := usecasepresenter.NewWeatherPresenterMock()
-		pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Forecast: &domain.Forecast{List: entries[8:]}}).Return("tomorrow").Once()
-		interactor := NewWeatherInteractor(repo, pre)
-		interactor.now = func() time.Time { return now }
-		assert.Equal(t, "tomorrow", interactor.GetCurrentWeather(&WeatherInput{Appid: "key", Name: "大阪", Tomorrow: true}))
-		repo.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
-		repo.AssertExpectations(t)
-	}
-}
-
-func TestWeatherInteractor_TomorrowMissingForecast(t *testing.T) {
+func TestWeatherInteractor_GetWeather(t *testing.T) {
+	weather := &domain.CurrentWeather{Name: "API name", Weather: []domain.Weather{{ID: 800, Description: "晴れ"}}}
+	forecast := &domain.Forecast{List: []domain.ForecastEntry{{Pop: .2}}}
 	for _, tc := range []struct {
-		name     string
-		forecast *domain.Forecast
+		name        string
+		input       WeatherInput
+		current     *domain.CurrentWeather
+		wantOutput  *usecasepresenter.WeatherOutput
+		getForecast bool
 	}{
-		{"nil forecast", nil},
-		{"no tomorrow entries", &domain.Forecast{List: []domain.ForecastEntry{{Dt: time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC).Unix()}}}},
+		{"current with forecast", WeatherInput{Lat: "34.69", Lon: "135.50"}, weather, &usecasepresenter.WeatherOutput{Weather: weather, Name: "API name", Forecast: forecast}, true},
+		{"provided place name", WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50"}, weather, &usecasepresenter.WeatherOutput{Weather: weather, Name: "大阪府（大阪市）", Forecast: forecast}, true},
+		{"forecast skipped without current weather", WeatherInput{Lat: "1", Lon: "2"}, nil, &usecasepresenter.WeatherOutput{}, false},
+		{"forecast skipped without conditions", WeatherInput{}, &domain.CurrentWeather{}, &usecasepresenter.WeatherOutput{Weather: &domain.CurrentWeather{}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := NewOpenWeatherMapRepositoryMock()
-			repo.On("GetForecast", "appid=key&lang=ja&units=metric&cnt=16").Return(tc.forecast).Once()
+			repo.On("GetCurrentWeather", tc.input.Lat, tc.input.Lon).Return(tc.current).Once()
+			if tc.getForecast {
+				repo.On("GetForecast", tc.input.Lat, tc.input.Lon, 8).Return(forecast).Once()
+			}
 			pre := usecasepresenter.NewWeatherPresenterMock()
-			pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Umbrella: true}).Return("unavailable").Once()
-			interactor := NewWeatherInteractor(repo, pre)
-			interactor.now = func() time.Time { return time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC) }
-			assert.Equal(t, "unavailable", interactor.GetCurrentWeather(&WeatherInput{Appid: "key", Name: "大阪", Tomorrow: true, Umbrella: true}))
+			pre.On("GetWeatherText", tc.wantOutput).Return("reply").Once()
+			assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&tc.input))
 			repo.AssertExpectations(t)
 			pre.AssertExpectations(t)
 		})
 	}
 }
 
-func TestWeatherInteractor_TomorrowPassesUmbrella(t *testing.T) {
-	forecast := &domain.Forecast{List: []domain.ForecastEntry{{Dt: time.Date(2025, 2, 11, 12, 0, 0, 0, jst).Unix()}}}
-	repo := NewOpenWeatherMapRepositoryMock()
-	repo.On("GetForecast", "appid=key&lang=ja&units=metric&cnt=16").Return(forecast).Once()
-	pre := usecasepresenter.NewWeatherPresenterMock()
-	pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Tomorrow: true, Umbrella: true, Forecast: forecast}).Return("tomorrow with umbrella").Once()
-	interactor := NewWeatherInteractor(repo, pre)
-	interactor.now = func() time.Time { return time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC) }
-	assert.Equal(t, "tomorrow with umbrella", interactor.GetCurrentWeather(&WeatherInput{Appid: "key", Name: "大阪", Tomorrow: true, Umbrella: true}))
-	repo.AssertExpectations(t)
-	pre.AssertExpectations(t)
+func TestWeatherInteractor_TomorrowFiltersJSTDate(t *testing.T) {
+	jst := time.FixedZone("JST", 9*60*60)
+	for _, hour := range []int{0, 12, 23} {
+		now := time.Date(2025, 2, 10, hour, 0, 0, 0, jst)
+		if hour == 23 {
+			now = time.Date(2025, 2, 10, 23, 59, 0, 0, jst)
+		}
+		start := time.Date(2025, 2, 10, 3, 0, 0, 0, jst)
+		if hour == 12 {
+			start = time.Date(2025, 2, 10, 15, 0, 0, 0, jst)
+		}
+		if hour == 23 {
+			start = time.Date(2025, 2, 11, 0, 0, 0, 0, jst)
+		}
+		entries := make([]domain.ForecastEntry, 16)
+		for i := range entries {
+			at := start.Add(time.Duration(i) * 3 * time.Hour)
+			entries[i] = domain.ForecastEntry{Dt: at.Unix()}
+		}
+		forecast := &domain.Forecast{List: entries}
+		repo := NewOpenWeatherMapRepositoryMock()
+		repo.On("GetForecast", "", "", 16).Return(forecast).Once()
+		pre := usecasepresenter.NewWeatherPresenterMock()
+		filteredEntries := make([]domain.ForecastEntry, 0, 8)
+		for _, entry := range entries {
+			if time.Unix(entry.Dt, 0).In(jst).Day() == 11 {
+				filteredEntries = append(filteredEntries, entry)
+			}
+		}
+		require.Len(t, filteredEntries, 8, "明日の 0 時から 21 時まで")
+		filtered := &domain.Forecast{List: filteredEntries}
+		pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Day: 1, Forecast: filtered}).Return("tomorrow").Once()
+		interactor := NewWeatherInteractor(repo, pre)
+		interactor.now = func() time.Time { return now }
+		assert.Equal(t, "tomorrow", interactor.GetWeather(&WeatherInput{Name: "大阪", Day: 1}))
+		repo.AssertNotCalled(t, "GetCurrentWeather", mock.Anything, mock.Anything)
+		repo.AssertExpectations(t)
+		pre.AssertExpectations(t)
+	}
 }
 
-func TestWeatherInteractor_UsesNameAndCoordinates(t *testing.T) {
-	weather := &domain.CurrentWeather{Name: "API name", Weather: []domain.Weather{{Description: "晴れ"}}}
+func TestWeatherInteractor_TomorrowMissingForecast(t *testing.T) {
+	for _, forecast := range []*domain.Forecast{nil, {List: []domain.ForecastEntry{{Dt: time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC).Unix()}}}} {
+		repo := NewOpenWeatherMapRepositoryMock()
+		repo.On("GetForecast", "", "", 16).Return(forecast).Once()
+		pre := usecasepresenter.NewWeatherPresenterMock()
+		pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Name: "大阪", Day: 1}).Return("unavailable").Once()
+		interactor := NewWeatherInteractor(repo, pre)
+		interactor.now = func() time.Time { return time.Date(2025, 2, 10, 12, 0, 0, 0, time.UTC) }
+		assert.Equal(t, "unavailable", interactor.GetWeather(&WeatherInput{Name: "大阪", Day: 1, Umbrella: true}))
+		repo.AssertExpectations(t)
+		pre.AssertExpectations(t)
+	}
+}
+
+func TestWeatherInteractor_UmbrellaAdvice(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		id       int
+		pop      float64
+		tomorrow bool
+		want     usecasepresenter.UmbrellaAdvice
+	}{
+		{"29", 800, .29, false, usecasepresenter.UmbrellaNotNeeded}, {"30", 800, .30, false, usecasepresenter.UmbrellaFolding}, {"49", 800, .49, false, usecasepresenter.UmbrellaFolding}, {"50", 800, .50, false, usecasepresenter.UmbrellaNeeded},
+		{"199", 199, 0, false, usecasepresenter.UmbrellaNotNeeded}, {"200", 200, 0, false, usecasepresenter.UmbrellaNeeded}, {"699", 699, 0, false, usecasepresenter.UmbrellaNeeded}, {"700", 700, 0, false, usecasepresenter.UmbrellaNotNeeded},
+		{"forecast rain", 800, 0, false, usecasepresenter.UmbrellaFolding}, {"no forecast", 800, 0, false, usecasepresenter.UmbrellaUnknown},
+		{"tomorrow rain", 800, 0, true, usecasepresenter.UmbrellaFolding}, {"tomorrow 50", 800, .50, true, usecasepresenter.UmbrellaNeeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := &domain.CurrentWeather{Weather: []domain.Weather{{ID: tc.id}}}
+			var f *domain.Forecast
+			if tc.name != "no forecast" {
+				f = &domain.Forecast{List: []domain.ForecastEntry{{Pop: tc.pop}}}
+				if tc.tomorrow {
+					f.List[0].Dt = time.Date(2025, 2, 11, 12, 0, 0, 0, jst).Unix()
+				}
+				if tc.name == "forecast rain" || tc.name == "tomorrow rain" {
+					f.List[0].Weather = []domain.Weather{{ID: 600}}
+				}
+			}
+			repo := NewOpenWeatherMapRepositoryMock()
+			pre := usecasepresenter.NewWeatherPresenterMock()
+			var out *usecasepresenter.WeatherOutput
+			if tc.tomorrow {
+				repo.On("GetForecast", "", "", 16).Return(f).Once()
+				out = &usecasepresenter.WeatherOutput{Name: "X", Day: 1, Umbrella: tc.want, Forecast: f}
+			} else {
+				repo.On("GetCurrentWeather", "", "").Return(current).Once()
+				repo.On("GetForecast", "", "", 8).Return(f).Maybe()
+				out = &usecasepresenter.WeatherOutput{Weather: current, Name: "X", Forecast: f, Umbrella: tc.want}
+			}
+			pre.On("GetWeatherText", out).Return("reply").Once()
+			in := &WeatherInput{Name: "X", Umbrella: true}
+			if tc.tomorrow {
+				in.Day = 1
+			}
+			interactor := NewWeatherInteractor(repo, pre)
+			if tc.tomorrow {
+				interactor.now = func() time.Time { return time.Date(2025, 2, 10, 12, 0, 0, 0, jst) }
+			}
+			assert.Equal(t, "reply", interactor.GetWeather(in))
+			repo.AssertExpectations(t)
+			pre.AssertExpectations(t)
+		})
+	}
+}
+
+func TestWeatherInteractor_DoesNotMutateCurrentWeather(t *testing.T) {
+	weather := &domain.CurrentWeather{Name: "API name", Weather: []domain.Weather{{ID: 800, Description: "晴れ"}}}
+	before := *weather
+	before.Weather = append([]domain.Weather(nil), weather.Weather...)
 	repo := NewOpenWeatherMapRepositoryMock()
-	repo.On("GetCurrentWeather", "lat=34.69&lon=135.50&appid=key&lang=ja&units=metric").Return(weather).Once()
-	repo.On("GetForecast", "lat=34.69&lon=135.50&appid=key&lang=ja&units=metric&cnt=8").Return((*domain.Forecast)(nil)).Once()
+	repo.On("GetCurrentWeather", "1", "2").Return(weather).Once()
+	repo.On("GetForecast", "1", "2", 8).Return((*domain.Forecast)(nil)).Once()
 	pre := usecasepresenter.NewWeatherPresenterMock()
-	pre.On("GetWeatherText", &usecasepresenter.WeatherOutput{Weather: &domain.CurrentWeather{Name: "大阪府（大阪市）", Weather: []domain.Weather{{Description: "晴れ"}}}}).Return("reply").Once()
-	input := &WeatherInput{Appid: "key", Lat: "34.69", Lon: "135.50", Name: "大阪府（大阪市）"}
-	assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetCurrentWeather(input))
-	repo.AssertExpectations(t)
-	pre.AssertExpectations(t)
+	pre.On("GetWeatherText", mock.AnythingOfType("*presenter.WeatherOutput")).Return("reply").Once()
+	assert.Equal(t, "reply", NewWeatherInteractor(repo, pre).GetWeather(&WeatherInput{Name: "別名", Lat: "1", Lon: "2"}))
+	assert.Equal(t, before, *weather)
 }

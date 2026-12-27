@@ -21,7 +21,8 @@ func TestOpenWeatherMapRepository_GetCurrentWeather(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			query := r.URL.Query()
 			queryValues <- map[string]string{
-				"q":     query.Get("q"),
+				"lat":   query.Get("lat"),
+				"lon":   query.Get("lon"),
 				"appid": query.Get("appid"),
 				"lang":  query.Get("lang"),
 				"units": query.Get("units"),
@@ -30,12 +31,12 @@ func TestOpenWeatherMapRepository_GetCurrentWeather(t *testing.T) {
 		}))
 		defer server.Close()
 
-		repository := NewOpenWeatherMapRepository(server.URL)
-		weather := repository.GetCurrentWeather("q=tokyo%2CJP&appid=test-key&lang=ja&units=metric")
+		repository := NewOpenWeatherMapRepository(server.URL, "test-key")
+		weather := repository.GetCurrentWeather("35.68", "139.69")
 
 		require.NotNil(t, weather)
 		assert.Equal(t, map[string]string{
-			"q": "tokyo,JP", "appid": "test-key", "lang": "ja", "units": "metric",
+			"lat": "35.68", "lon": "139.69", "appid": "test-key", "lang": "ja", "units": "metric",
 		}, <-queryValues)
 		assert.Equal(t, 200, weather.Cod)
 		assert.Equal(t, "Tokyo", weather.Name)
@@ -51,13 +52,21 @@ func TestOpenWeatherMapRepository_GetCurrentWeather(t *testing.T) {
 		}))
 		defer server.Close()
 
-		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("")
-		require.NotNil(t, weather)
-		assert.Equal(t, 401, weather.Cod)
+		weather := NewOpenWeatherMapRepository(server.URL, "test-key").GetCurrentWeather("", "")
+		assert.Nil(t, weather)
+	})
+
+	t.Run("server error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = fmt.Fprint(w, `{"cod":500,"message":"server error"}`)
+		}))
+		defer server.Close()
+		assert.Nil(t, NewOpenWeatherMapRepository(server.URL, "test-key").GetCurrentWeather("", ""))
 	})
 
 	t.Run("empty URL", func(t *testing.T) {
-		weather := NewOpenWeatherMapRepository("").GetCurrentWeather("")
+		weather := NewOpenWeatherMapRepository("", "").GetCurrentWeather("", "")
 		assert.Nil(t, weather)
 	})
 
@@ -67,7 +76,7 @@ func TestOpenWeatherMapRepository_GetCurrentWeather(t *testing.T) {
 		}))
 		defer server.Close()
 
-		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("")
+		weather := NewOpenWeatherMapRepository(server.URL, "test-key").GetCurrentWeather("", "")
 		assert.Nil(t, weather)
 	})
 }
@@ -105,7 +114,7 @@ func TestOpenWeatherMapRepository_GetCurrentWeather_DoesNotLogAPIKey(t *testing.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			output := captureStdout(t, func() {
-				weather := NewOpenWeatherMapRepository(tt.url).GetCurrentWeather("q=tokyo,JP&appid=secret-key")
+				weather := NewOpenWeatherMapRepository(tt.url, "secret-key").GetCurrentWeather("", "")
 				assert.Nil(t, weather)
 			})
 
@@ -123,7 +132,7 @@ func TestOpenWeatherMapRepository_DoesNotLogLocationResponse(t *testing.T) {
 	}))
 	defer server.Close()
 	output := captureStdout(t, func() {
-		weather := NewOpenWeatherMapRepository(server.URL).GetCurrentWeather("lat=12.34&lon=56.78")
+		weather := NewOpenWeatherMapRepository(server.URL, "").GetCurrentWeather("12.34", "56.78")
 		require.NotNil(t, weather)
 	})
 	assert.NotContains(t, output, "NAME-MARKER")
@@ -141,12 +150,12 @@ func TestOpenWeatherMapRepository_GetCurrentWeather_Timeout(t *testing.T) {
 		}
 		_, _ = fmt.Fprint(w, `{"cod":200}`)
 	}))
-	repository := NewOpenWeatherMapRepository(server.URL)
+	repository := NewOpenWeatherMapRepository(server.URL, "secret-key")
 	repository.client.Timeout = 50 * time.Millisecond
 
 	started := time.Now()
 	output := captureStdout(t, func() {
-		assert.Nil(t, repository.GetCurrentWeather("appid=secret-key"))
+		assert.Nil(t, repository.GetCurrentWeather("", ""))
 	})
 	assert.Less(t, time.Since(started), 2*time.Second)
 	assert.NotContains(t, output, "secret-key")
@@ -158,7 +167,7 @@ func TestOpenWeatherMapRepository_GetCurrentWeather_Timeout(t *testing.T) {
 }
 
 func TestNewOpenWeatherMapRepository_ClientTimeout(t *testing.T) {
-	repository := NewOpenWeatherMapRepository("")
+	repository := NewOpenWeatherMapRepository("", "")
 	require.NotNil(t, repository.client)
 	assert.Equal(t, 5*time.Second, repository.client.Timeout)
 }
@@ -177,10 +186,10 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		}))
 		defer server.Close()
 
-		forecast := NewOpenWeatherMapRepository(server.URL + "/data/2.5/weather").GetForecast("q=Tokyo&appid=secret-key&cnt=8")
+		forecast := NewOpenWeatherMapRepository(server.URL+"/data/2.5/weather", "secret-key").GetForecast("35.6", "139.7", 8)
 		require.NotNil(t, forecast)
 		assert.Equal(t, "/data/2.5/forecast", gotPath)
-		assert.Equal(t, "q=Tokyo&appid=secret-key&cnt=8", gotQuery)
+		assert.Equal(t, "appid=secret-key&cnt=8&lang=ja&lat=35.6&lon=139.7&units=metric", gotQuery)
 		assert.Equal(t, []domain.ForecastEntry{
 			{Dt: 1661871600, Main: domain.ForecastMain{Temp: 296.76}, Pop: 0.32, Weather: []domain.Weather{{ID: 500, Main: "Rain", Description: "light rain", Icon: "10d"}}},
 			{Dt: 1661882400, Main: domain.ForecastMain{Temp: 295.45}, Pop: 0.33, Weather: []domain.Weather{{ID: 500, Main: "Rain", Description: "light rain", Icon: "10n"}}},
@@ -194,7 +203,7 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 		defer server.Close()
 		output := captureStdout(t, func() {
-			assert.Nil(t, NewOpenWeatherMapRepository(server.URL+"/data/2.5/other").GetForecast("appid=secret-key"))
+			assert.Nil(t, NewOpenWeatherMapRepository(server.URL+"/data/2.5/other", "secret-key").GetForecast("", "", 8))
 		})
 		assert.Equal(t, "Forecast skipped: WEATHER_URL does not end in /weather\n", output)
 		assert.False(t, called)
@@ -214,7 +223,7 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(tt.handler)
 			defer server.Close()
-			assert.Nil(t, NewOpenWeatherMapRepository(server.URL+"/data/2.5/weather").GetForecast("appid=secret-key"))
+			assert.Nil(t, NewOpenWeatherMapRepository(server.URL+"/data/2.5/weather", "secret-key").GetForecast("", "", 8))
 		})
 	}
 
@@ -222,7 +231,7 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 		closedServer := httptest.NewServer(http.NotFoundHandler())
 		closedServer.Close()
 		output := captureStdout(t, func() {
-			assert.Nil(t, NewOpenWeatherMapRepository(closedServer.URL+"/data/2.5/weather").GetForecast("appid=secret-key"))
+			assert.Nil(t, NewOpenWeatherMapRepository(closedServer.URL+"/data/2.5/weather", "secret-key").GetForecast("", "", 8))
 		})
 		assert.NotContains(t, output, "secret-key")
 		assert.NotContains(t, output, "appid")
@@ -231,9 +240,9 @@ func TestOpenWeatherMapRepository_GetForecast(t *testing.T) {
 	t.Run("timeout does not log key", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { time.Sleep(200 * time.Millisecond) }))
 		defer server.Close()
-		repository := NewOpenWeatherMapRepository(server.URL + "/data/2.5/weather")
+		repository := NewOpenWeatherMapRepository(server.URL+"/data/2.5/weather", "secret-key")
 		repository.client.Timeout = 20 * time.Millisecond
-		output := captureStdout(t, func() { assert.Nil(t, repository.GetForecast("appid=secret-key")) })
+		output := captureStdout(t, func() { assert.Nil(t, repository.GetForecast("", "", 8)) })
 		assert.NotContains(t, output, "secret-key")
 		assert.NotContains(t, output, "appid")
 	})

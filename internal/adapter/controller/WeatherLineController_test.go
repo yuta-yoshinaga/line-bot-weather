@@ -39,17 +39,17 @@ func TestWeatherLineReply(t *testing.T) {
 		wantReply     string
 		wantWeather   bool
 		wantKind      string
-		wantTomorrow  bool
+		wantDay       int
 		wantUmbrella  bool
 	}{
 		{name: "place not found", message: "明日の東京", wantReply: weatherLineUsageGuidance, wantKind: "guidance"},
-		{name: "tomorrow", message: "明日の大阪、傘", found: true, wantWeather: true, wantKind: "tomorrow", wantTomorrow: true, wantUmbrella: true},
+		{name: "tomorrow", message: "明日の大阪、傘", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1, wantUmbrella: true},
 		{name: "day after tomorrow in kanji", message: "明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
 		{name: "day after tomorrow in hiragana", message: "あさっての大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
 		{name: "asuka place is not tomorrow", message: "奈良県明日香村の天気", found: true, wantWeather: true, wantKind: "now"},
-		{name: "tomorrow before asuka place", message: "明日の奈良県明日香村", found: true, wantWeather: true, wantKind: "tomorrow", wantTomorrow: true},
+		{name: "tomorrow before asuka place", message: "明日の奈良県明日香村", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1},
 		{name: "sun umbrella is not umbrella intent", message: "大阪、日傘いる？", found: true, wantWeather: true, wantKind: "now"},
-		{name: "tomorrow in asu form", message: "あすの大阪", found: true, wantWeather: true, wantKind: "tomorrow", wantTomorrow: true},
+		{name: "tomorrow in asu form", message: "あすの大阪", found: true, wantWeather: true, wantKind: "tomorrow", wantDay: 1},
 		{name: "day after tomorrow variant", message: "明々後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
 		{name: "alternate day after tomorrow variant", message: "明明後日の大阪", found: true, wantReply: weatherLineUnsupportedDate, wantKind: "unsupported-date"},
 	} {
@@ -59,7 +59,7 @@ func TestWeatherLineReply(t *testing.T) {
 			assert.Equal(t, tc.wantReply, reply)
 			assert.Equal(t, tc.wantWeather, shouldGetWeather)
 			assert.Equal(t, tc.wantKind, kind)
-			assert.Equal(t, tc.wantTomorrow, input.Tomorrow)
+			assert.Equal(t, tc.wantDay, input.Day)
 			assert.Equal(t, tc.wantUmbrella, input.Umbrella)
 		})
 	}
@@ -119,7 +119,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 	reset := func() { mu.Lock(); records = nil; status = http.StatusOK; mu.Unlock() }
 	getRecords := func() []replyRecord { mu.Lock(); defer mu.Unlock(); return append([]replyRecord(nil), records...) }
 	newController := func(m *mockusecase.WeatherInteractorMock) *WeatherLineController {
-		c := NewWeatherLineController(m, "appid-value", secret, token)
+		c := NewWeatherLineController(m, secret, token)
 		c.run = func(f func()) { f() }
 		c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 		return c
@@ -142,7 +142,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
 				if tc.kind == "now" || tc.kind == "tomorrow" || tc.kind == "location" {
-					m.On("GetCurrentWeather", mock.Anything).Return("safe reply").Once()
+					m.On("GetWeather", mock.Anything).Return("safe reply").Once()
 				}
 				var logs bytes.Buffer
 				old := log.Writer()
@@ -161,7 +161,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		status = http.StatusInternalServerError
 		mu.Unlock()
 		m := mockusecase.NewWeatherInteractorMock()
-		m.On("GetCurrentWeather", mock.Anything).Return("safe reply").Once()
+		m.On("GetWeather", mock.Anything).Return("safe reply").Once()
 		var logs bytes.Buffer
 		old := log.Writer()
 		oldFlags := log.Flags()
@@ -194,7 +194,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			m := mockusecase.NewWeatherInteractorMock()
 			c := newController(m)
 			assert.Equal(t, tc.code, invoke(c, tc.body, tc.valid).Code)
-			m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+			m.AssertNotCalled(t, "GetWeather", mock.Anything)
 			assert.Empty(t, getRecords())
 		}
 	})
@@ -209,12 +209,11 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			reset()
 			m := mockusecase.NewWeatherInteractorMock()
 			var got usecase.WeatherInput
-			m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return(tc.reply).Once()
+			m.On("GetWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return(tc.reply).Once()
 			assert.Equal(t, 200, invoke(newController(m), tc.body, true).Code)
 			assert.Equal(t, tc.name, got.Name)
 			assert.Equal(t, tc.lat, got.Lat)
 			assert.Equal(t, tc.lon, got.Lon)
-			assert.Equal(t, "appid-value", got.Appid)
 			r := getRecords()
 			require.Len(t, r, 1)
 			assert.Equal(t, "/v2/bot/message/reply", r[0].path)
@@ -232,7 +231,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
 				assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("guidance-token", "user", input)), true).Code)
-				m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+				m.AssertNotCalled(t, "GetWeather", mock.Anything)
 				r := getRecords()
 				require.Len(t, r, 1)
 				assert.Equal(t, "guidance-token", r[0].replyToken)
@@ -243,7 +242,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 	t.Run("guidance does not prevent a later valid text reply", func(t *testing.T) {
 		reset()
 		m := mockusecase.NewWeatherInteractorMock()
-		m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Return("大阪の天気").Once()
+		m.On("GetWeather", mock.AnythingOfType("*usecase.WeatherInput")).Return("大阪の天気").Once()
 		body := eventBody(textEvent("guidance-token", "user", "こんにちは") + "," + textEvent("osaka-token", "user", "大阪"))
 		assert.Equal(t, 200, invoke(newController(m), body, true).Code)
 		r := getRecords()
@@ -258,7 +257,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 		reset()
 		m := mockusecase.NewWeatherInteractorMock()
 		var got usecase.WeatherInput
-		m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return("東京の天気").Once()
+		m.On("GetWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) { got = *args.Get(0).(*usecase.WeatherInput) }).Return("東京の天気").Once()
 		assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("tokyo-token", "user", "今日の東京")), true).Code)
 		assert.Equal(t, "東京都", got.Name)
 		r := getRecords()
@@ -273,24 +272,24 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			want usecase.WeatherInput
 			call bool
 		}{
-			{"明日の大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true}, true},
-			{"大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Umbrella: true}, true},
-			{"明日の大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value", Tomorrow: true, Umbrella: true}, true},
-			{"あしたの横浜", usecase.WeatherInput{Name: "横浜市", Lat: "35.45", Lon: "139.64", Appid: "appid-value", Tomorrow: true}, true},
+			{"明日の大阪", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 1}, true},
+			{"大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Umbrella: true}, true},
+			{"明日の大阪、傘いる？", usecase.WeatherInput{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Day: 1, Umbrella: true}, true},
+			{"あしたの横浜", usecase.WeatherInput{Name: "横浜市", Lat: "35.45", Lon: "139.64", Day: 1}, true},
 			{"明後日の大阪", usecase.WeatherInput{}, false}, {"あさっての大阪", usecase.WeatherInput{}, false}, {"傘いる？", usecase.WeatherInput{}, false}, {"明日", usecase.WeatherInput{}, false},
 		} {
 			t.Run(tc.text, func(t *testing.T) {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
 				if tc.call {
-					m.On("GetCurrentWeather", mock.Anything).Return("reply").Once()
+					m.On("GetWeather", mock.Anything).Return("reply").Once()
 				}
 				assert.Equal(t, 200, invoke(newController(m), eventBody(textEvent("intent-token", "user", tc.text)), true).Code)
 				if tc.call {
-					m.AssertCalled(t, "GetCurrentWeather", &tc.want)
+					m.AssertCalled(t, "GetWeather", &tc.want)
 					assert.Equal(t, "reply", getRecords()[0].text)
 				} else {
-					m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+					m.AssertNotCalled(t, "GetWeather", mock.Anything)
 					records := getRecords()
 					require.Len(t, records, 1)
 					if strings.Contains(tc.text, "明後日") || strings.Contains(tc.text, "あさって") {
@@ -308,14 +307,14 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			reset()
 			m := mockusecase.NewWeatherInteractorMock()
 			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
-			m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+			m.AssertNotCalled(t, "GetWeather", mock.Anything)
 			assert.Empty(t, getRecords())
 		}
 	})
 	t.Run("multiple texts", func(t *testing.T) {
 		reset()
 		m := mockusecase.NewWeatherInteractorMock()
-		m.On("GetCurrentWeather", mock.Anything).Return("reply").Twice()
+		m.On("GetWeather", mock.Anything).Return("reply").Twice()
 		body := eventBody(textEvent("first-token", "u", "大阪") + "," + textEvent("second-token", "u", "東京"))
 		assert.Equal(t, 200, invoke(newController(m), body, true).Code)
 		r := getRecords()
@@ -329,14 +328,14 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			first, second string
 			want          []usecase.WeatherInput
 		}{
-			{"text then location", textEvent("text-token", "u", "大阪"), locationEvent("location-token", "u", "title", "address", 34.7, 135.5), []usecase.WeatherInput{{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value"}, {Lat: "34.7", Lon: "135.5", Appid: "appid-value"}}},
-			{"location then text", locationEvent("location-token", "u", "title", "address", 34.7, 135.5), textEvent("text-token", "u", "大阪"), []usecase.WeatherInput{{Lat: "34.7", Lon: "135.5", Appid: "appid-value"}, {Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value"}}},
+			{"text then location", textEvent("text-token", "u", "大阪"), locationEvent("location-token", "u", "title", "address", 34.7, 135.5), []usecase.WeatherInput{{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50"}, {Lat: "34.7", Lon: "135.5"}}},
+			{"location then text", locationEvent("location-token", "u", "title", "address", 34.7, 135.5), textEvent("text-token", "u", "大阪"), []usecase.WeatherInput{{Lat: "34.7", Lon: "135.5"}, {Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50"}}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
 				var got []usecase.WeatherInput
-				m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) {
+				m.On("GetWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) {
 					got = append(got, *args.Get(0).(*usecase.WeatherInput))
 				}).Return("reply").Twice()
 				body := eventBody(tc.first + "," + tc.second)
@@ -352,12 +351,12 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			reset()
 			m := mockusecase.NewWeatherInteractorMock()
 			var got []usecase.WeatherInput
-			m.On("GetCurrentWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) {
+			m.On("GetWeather", mock.AnythingOfType("*usecase.WeatherInput")).Run(func(args mock.Arguments) {
 				got = append(got, *args.Get(0).(*usecase.WeatherInput))
 			}).Return("reply").Once()
 			response := invoke(newController(m), eventBody(invalidEvent+","+textEvent("valid-token", "u", "大阪")), true)
 			assert.Equal(t, 200, response.Code)
-			assert.Equal(t, []usecase.WeatherInput{{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50", Appid: "appid-value"}}, got)
+			assert.Equal(t, []usecase.WeatherInput{{Name: "大阪府（大阪市）", Lat: "34.69", Lon: "135.50"}}, got)
 			r := getRecords()
 			require.Len(t, r, 1)
 			assert.Equal(t, "valid-token", r[0].replyToken)
@@ -371,7 +370,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			status = http.StatusInternalServerError
 			mu.Unlock()
 			m := mockusecase.NewWeatherInteractorMock()
-			m.On("GetCurrentWeather", mock.Anything).Return("REPLYTEXTMARK").Maybe()
+			m.On("GetWeather", mock.Anything).Return("REPLYTEXTMARK").Maybe()
 			var logs bytes.Buffer
 			old := log.Writer()
 			log.SetOutput(&logs)
@@ -400,11 +399,11 @@ func TestWeatherLineController_ReturnsBeforeWeatherFinishes(t *testing.T) {
 	}))
 	defer server.Close()
 	m := mockusecase.NewWeatherInteractorMock()
-	m.On("GetCurrentWeather", mock.Anything).Run(func(mock.Arguments) {
+	m.On("GetWeather", mock.Anything).Run(func(mock.Arguments) {
 		close(started)
 		<-continueWeather
 	}).Return("forecast").Once()
-	c := NewWeatherLineController(m, "appid", secret, token)
+	c := NewWeatherLineController(m, secret, token)
 	c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 	w := httptest.NewRecorder()
 	c.GetWeatherLine(w, signedRequest(secret, eventBody(textEvent("reply-token", "user", "大阪")), true))
@@ -440,13 +439,13 @@ func TestWeatherLineController_RecoversPerEvent(t *testing.T) {
 	defer server.Close()
 	m := mockusecase.NewWeatherInteractorMock()
 	var calls int
-	m.On("GetCurrentWeather", mock.Anything).Run(func(mock.Arguments) {
+	m.On("GetWeather", mock.Anything).Run(func(mock.Arguments) {
 		calls++
 		if calls == 1 {
 			panic("PRIVATE_PANIC_VALUE")
 		}
 	}).Return("forecast").Twice()
-	c := NewWeatherLineController(m, "appid", secret, token)
+	c := NewWeatherLineController(m, secret, token)
 	c.run = func(f func()) { f() }
 	c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 	var logs bytes.Buffer
@@ -480,7 +479,7 @@ func TestWeatherLineController_InvalidRequestDoesNotRun(t *testing.T) {
 		{[]byte("not json"), true},
 	} {
 		m := mockusecase.NewWeatherInteractorMock()
-		c := NewWeatherLineController(m, "appid", secret, token)
+		c := NewWeatherLineController(m, secret, token)
 		called := false
 		c.run = func(func()) { called = true }
 		w := httptest.NewRecorder()
@@ -504,7 +503,7 @@ func TestWeatherLineController_RejectsMissingCredentials(t *testing.T) {
 			}))
 			defer server.Close()
 			m := mockusecase.NewWeatherInteractorMock()
-			c := NewWeatherLineController(m, "appid", tc.secret, tc.token)
+			c := NewWeatherLineController(m, tc.secret, tc.token)
 			c.run = func(f func()) { f() }
 			c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 			w := httptest.NewRecorder()
@@ -515,7 +514,7 @@ func TestWeatherLineController_RejectsMissingCredentials(t *testing.T) {
 			c.GetWeatherLine(w, signedRequest(tc.secret, eventBody(textEvent("reply", "user", "大阪")), true))
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
 			assert.Contains(t, logs.String(), "LINE channel secret or token is not set")
-			m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+			m.AssertNotCalled(t, "GetWeather", mock.Anything)
 			assert.Zero(t, replies)
 		})
 	}
@@ -524,7 +523,7 @@ func TestWeatherLineController_RejectsMissingCredentials(t *testing.T) {
 func TestWeatherLineController_DoesNotLogMalformedBody(t *testing.T) {
 	const secret, token, marker = "channel-secret", "channel-token", "PRIVATE_BODY_MARKER"
 	m := mockusecase.NewWeatherInteractorMock()
-	c := NewWeatherLineController(m, "appid", secret, token)
+	c := NewWeatherLineController(m, secret, token)
 	c.run = func(f func()) { f() }
 	body := []byte(`{"broken":"` + marker)
 	var logs bytes.Buffer
@@ -544,7 +543,7 @@ func TestWeatherLineController_DoesNotLogMalformedBody(t *testing.T) {
 	_ = r.Close()
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
 	assert.NotContains(t, string(output)+logs.String(), marker)
-	m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
+	m.AssertNotCalled(t, "GetWeather", mock.Anything)
 }
 
 func TestWeatherLineController_DoesNotLogPersonalData(t *testing.T) {
@@ -565,8 +564,8 @@ func TestWeatherLineController_DoesNotLogPersonalData(t *testing.T) {
 	}))
 	defer server.Close()
 	m := mockusecase.NewWeatherInteractorMock()
-	m.On("GetCurrentWeather", mock.Anything).Return("safe reply").Twice()
-	c := NewWeatherLineController(m, "appid", secret, token)
+	m.On("GetWeather", mock.Anything).Return("safe reply").Twice()
+	c := NewWeatherLineController(m, secret, token)
 	c.run = func(f func()) { f() }
 	c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
 	body := eventBody(textEvent("REPLYTOKENMARK", "USERIDMARK", "大阪TEXTMARK") + "," + locationEvent("LOCATIONTOKENMARK", "USERIDMARK2", "TITLEMARK", "ADDRESSMARK", 12.345, 67.89))
@@ -601,14 +600,14 @@ func TestWeatherLineController_WaitTracksRealCallbackAndPanic(t *testing.T) {
 	for _, panicInteractor := range []bool{false, true} {
 		m := mockusecase.NewWeatherInteractorMock()
 		started, release := make(chan struct{}), make(chan struct{})
-		m.On("GetCurrentWeather", mock.Anything).Run(func(mock.Arguments) {
+		m.On("GetWeather", mock.Anything).Run(func(mock.Arguments) {
 			close(started)
 			<-release
 			if panicInteractor {
 				panic("private panic value")
 			}
 		}).Return("forecast").Once()
-		c := NewWeatherLineController(m, "appid", secret, token)
+		c := NewWeatherLineController(m, secret, token)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) }))
 		defer server.Close()
 		c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
@@ -642,10 +641,37 @@ func TestWeatherLineController_WaitTracksRealCallbackAndPanic(t *testing.T) {
 
 func TestWeatherLineController_RejectsOversizedCallback(t *testing.T) {
 	const secret = "channel-secret"
-	c := NewWeatherLineController(mockusecase.NewWeatherInteractorMock(), "", secret, "channel-token")
+	c := NewWeatherLineController(mockusecase.NewWeatherInteractorMock(), secret, "channel-token")
 	body := append([]byte(`{"events":[],"padding":"`), bytes.Repeat([]byte("x"), (1<<20)+1)...)
 	body = append(body, '"', '}')
 	w := httptest.NewRecorder()
 	c.GetWeatherLine(w, signedRequest(secret, body, true))
 	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+}
+
+func TestWeatherLineController_ReplyTimeoutWaitReturns(t *testing.T) {
+	const secret, token = "channel-secret", "channel-token"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer server.Close()
+	m := mockusecase.NewWeatherInteractorMock()
+	m.On("GetWeather", mock.Anything).Return("private response").Once()
+	c := NewWeatherLineController(m, secret, token)
+	c.replyTimeout = 10 * time.Millisecond
+	c.clientOptions = []messaging_api.MessagingApiAPIOption{messaging_api.WithEndpoint(server.URL)}
+	var logs bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(old)
+	response := httptest.NewRecorder()
+	c.GetWeatherLine(response, signedRequest(secret, eventBody(textEvent("reply-token", "user-id", "大阪")), true))
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.NoError(t, c.Wait(context.Background()))
+	assert.Contains(t, logs.String(), "LINE reply: kind=now ok=false redelivery=false")
+	for _, private := range []string{"reply-token", "user-id", "private response"} {
+		assert.NotContains(t, logs.String(), private)
+	}
+	m.AssertExpectations(t)
 }

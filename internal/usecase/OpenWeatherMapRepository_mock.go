@@ -18,8 +18,8 @@ func NewOpenWeatherMapRepositoryMock() *OpenWeatherMapRepositoryMock {
 }
 
 // GetCurrentWeather 天気情報取得メソッド
-func (mock *OpenWeatherMapRepositoryMock) GetCurrentWeather(query string) *domain.CurrentWeather {
-	result := mock.Called(query).Get(0)
+func (mock *OpenWeatherMapRepositoryMock) GetCurrentWeather(lat, lon string) *domain.CurrentWeather {
+	result := mock.Called(lat, lon).Get(0)
 	if result == nil {
 		return nil
 	}
@@ -27,8 +27,8 @@ func (mock *OpenWeatherMapRepositoryMock) GetCurrentWeather(query string) *domai
 }
 
 // GetForecast 3時間ごとの天気予報取得メソッド
-func (mock *OpenWeatherMapRepositoryMock) GetForecast(query string) *domain.Forecast {
-	result := mock.Called(query).Get(0)
+func (mock *OpenWeatherMapRepositoryMock) GetForecast(lat, lon string, count int) *domain.Forecast {
+	result := mock.Called(lat, lon, count).Get(0)
 	if result == nil {
 		return nil
 	}
