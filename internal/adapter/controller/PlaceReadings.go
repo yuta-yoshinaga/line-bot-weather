@@ -27,11 +27,11 @@ var placeReadingAliases = map[string][]string{
 var ambiguousKanaReadings = map[string]bool{"あきた": true, "さが": true, "しが": true, "みえ": true, "ちば": true, "ぎふ": true, "おおいた": true, "さかい": true, "こうち": true, "なら": true, "みと": true, "なは": true}
 var allowedReadingRemainder = regexp.MustCompile(`^(?:(?:[、。,.「」()!?\s]+)|(?:` + japaneseDayWordPattern.String() + `|[0-9０-９一二三四五六七八九十百千]+[ 　]*日(?:後|先)|今週|[月火水木金土日]曜)|天気|てんき|お天気|予報|よほう|気温|雨|あめ|雪|ゆき|晴れ|はれ|降る|ふる|降水確率|寒い|さむい|暑い|あつい|何度|傘(?:は|が|を|って)?(?:いる|要る|いります|必要|ひつよう)?|かさ(?:は|が|を|って)?(?:いる|要る|いります|必要|ひつよう)?|どう|教えて|おしえて|知りたい|です|ですか|ください|の|は|が|に|で|も|を|って|だ|だと|だけど|だって)*$`)
 var romajiAllowedWord = map[string]bool{"weather": true, "forecast": true, "in": true, "at": true, "for": true, "the": true, "is": true, "it": true, "what": true, "how": true, "today": true, "tomorrow": true, "day": true, "after": true, "umbrella": true, "rain": true, "tenki": true, "no": true, "wa": true, "ashita": true, "kyou": true, "asatte": true, "kasa": true, "ken": true, "shi": true, "city": true, "prefecture": true}
-var urlPattern = regexp.MustCompile(`https?://\S+`)
+var urlPattern = regexp.MustCompile(`https?://[!-~]+`)
 var romajiWordsPattern = regexp.MustCompile(`[a-z]+`)
 var dayAtEndPattern = regexp.MustCompile(sharedDayWordsPattern.String() + `$`)
 var kanaTodayStartsPattern = regexp.MustCompile(`(?:明日|あした|あす|明後日|あさって|今日|きょう)は$`)
-var kanaEndsDaPattern = regexp.MustCompile(`^だ(?:と|けど|って)`)
+var kanaEndsDaPattern = regexp.MustCompile(`^だ(?:と|けど|って|よ|ね)`)
 var kanaStartsWeekPattern = regexp.MustCompile(`(?:再来週|来週|今週|週末|土日|[月火水木金土日]曜(?:日)?)$`)
 var forbiddenRomajiContextPattern = regexp.MustCompile(`\b(?:ame +nara|mie +goreng|the +saga)\b`)
 

@@ -13,9 +13,9 @@ var unsupportedDayPattern = regexp.MustCompile(`[0-9０-９一二三四五六七
 var dayContinuationPattern = regexp.MustCompile(`^(?:後|先|間|市|町)`)
 
 // 「あすか」のような語を明日と読まないよう、前後の文字を見る
-var asuPattern = regexp.MustCompile(`あす(?:[のはも傘雨晴天、。？?! 　]|$)|(?:^|[、。 　])あす(?:[^かたな]|$)`)
+var asuPattern = regexp.MustCompile(`あす(?:[のはも傘雨晴天、。？?! 　]|$)|(?:^|[、。 　])あす(?:[^かた]|$)`)
 var tomorrowPlacePattern = regexp.MustCompile(`明日(香[川取美南芝])`)
-var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "", "とうきょう", "", "きょうと", "")
+var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "", "あすなろ", "", "べんきょう", "", "とうきょう", "", "きょうと", "")
 var dayUmbrellaPattern = regexp.MustCompile(`([明今後本昨土平休祝毎曜0-9０-９一二三四五六七八九十])日傘`)
 var unsupportedMonthDayPattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+月[ 　]*[0-9０-９一二三四五六七八九十百千]+日`)
 var unsupportedSlashDatePattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+/[0-9０-９一二三四五六七八九十百千]+`)
@@ -105,12 +105,13 @@ func findDay(text string) (day int, supported bool) {
 	return 0, true
 }
 
+// validDaysAfterMatch は「3日後」「3日先」を返す。「15日先方と」「1日先に着く」のような別の言葉は除く。
 func validDaysAfterMatch(text string) []string {
 	for _, loc := range daysAfterPattern.FindAllStringSubmatchIndex(text, -1) {
 		end := loc[1]
 		if strings.HasSuffix(text[loc[0]:loc[1]], "先") && end < len(text) {
 			next, _ := utf8.DecodeRuneInString(text[end:])
-			if !strings.ContainsRune("のは、。？? \t\n　", next) {
+			if strings.ContainsRune("に方生輩着発勝", next) {
 				continue
 			}
 		}

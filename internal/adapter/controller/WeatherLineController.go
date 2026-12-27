@@ -218,8 +218,8 @@ func hasGroupWeatherIntent(message string) bool {
 }
 
 // groupIntentPattern は、漢字の地名と一緒にあるとき、グループで天気を聞いているとみなす語。
-// 「来週大阪行く」「15日先方と」「べんきょうの」のような雑談に返信しないよう、日の語は findDay より絞る
-var groupIntentPattern = regexp.MustCompile(`天気|てんき|傘|予報|よほう|気温|雨|雪|晴れ|降水|今日|(?:^|[^\p{Hiragana}]|[のはも])きょう(?:[のはも、 ]|$)|本日|明日|あした|明後日|あさって|日後|日先(?:[のは、。？? 　]|$)|\b(?:weather|forecast|umbrella|rain|tenki|today|tomorrow)\b`)
+// 「来週大阪行く」「15日先方と」のような雑談に返信しないよう、日の語は findDay より絞る
+var groupIntentPattern = regexp.MustCompile(`天気|てんき|傘|予報|よほう|気温|雨|雪|晴れ|降水|今日|きょう(?:[のはも、 \n]|$)|本日|明日|あした|明後日|あさって|日後|日先(?:[^に方生輩着発勝]|$)|\b(?:weather|forecast|umbrella|rain|tenki|today|tomorrow)\b`)
 
 // kanaGroupIntentPattern は、かなやローマ字の地名のときの語。人名や普通の言葉と重なりやすいので、はっきり天気を聞く語に限る
 var kanaGroupIntentPattern = regexp.MustCompile(`天気|てんき|傘|\b(?:weather|forecast|tenki|umbrella|kasa)\b`)

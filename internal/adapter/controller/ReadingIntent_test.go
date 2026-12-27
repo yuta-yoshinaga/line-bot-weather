@@ -35,7 +35,11 @@ func TestPlaceDayUmbrellaAndGroupIntent(t *testing.T) {
 		{"15日先方と大阪で打ち合わせ", "大阪", 0, false, true, false}, {"10日先方が大阪に来る", "大阪", 0, false, true, false}, {"1日先に大阪入りします", "大阪", 0, false, true, false},
 		{"大阪のホテル https://example.com/today/123", "大阪", 0, false, true, false}, {"大阪のライブ https://example.com/rain", "大阪", 0, false, true, false}, {"大阪でべんきょうの合宿", "大阪", 0, false, true, false}, {"大阪、あすなろの宿", "大阪", 0, false, true, false},
 		{"雨、あきた", "秋田", 0, false, true, false}, {"雨、なら明日", "奈良", 1, false, true, false}, {"明日おおさか行く", "大阪", 1, false, true, false}, {"Osaka tomorrow", "大阪", 1, false, true, false},
-		{"おおさかの天気", "大阪", 0, false, true, true}, {"明日のおおさかの天気", "大阪", 1, false, true, true}, {"おおさか、傘いる？", "大阪", 0, true, true, true}, {"weather in Osaka", "大阪", 0, false, true, true}, {"Osaka kasa iru?", "大阪", 0, true, true, true}, {"3日先の大阪", "大阪", 3, false, true, true}, {"3日後大阪", "大阪", 3, false, true, true}, {"来週大阪行く", "大阪", 0, false, false, false}, {"来週の大阪の天気", "大阪", 0, false, false, true}, {"昨日大阪行った", "大阪", 0, false, false, false}, {"大阪、日曜どう？", "大阪", 0, false, false, false}, {"明日の大阪", "大阪", 1, false, true, true}, {"きょうの大阪", "大阪", 0, false, true, true},
+		{"おおさかの天気", "大阪", 0, false, true, true}, {"明日のおおさかの天気", "大阪", 1, false, true, true}, {"おおさか、傘いる？", "大阪", 0, true, true, true}, {"weather in Osaka", "大阪", 0, false, true, true}, {"Osaka kasa iru?", "大阪", 0, true, true, true}, {"3日先の大阪", "大阪", 3, false, true, true}, {"3日後大阪", "大阪", 3, false, true, true}, {"来週大阪行く", "大阪", 0, false, false, false},
+		{"3日先大阪の天気", "大阪", 3, false, true, true}, {"大阪3日先傘いる？", "大阪", 3, true, true, true}, {"大阪、3日先まで天気どう？", "大阪", 3, false, true, true}, {"大阪（3日先）の天気", "大阪", 3, false, true, true}, {"大阪の3日先！", "大阪", 3, false, true, true}, {"大阪、3日先行く", "大阪", 3, false, true, true}, {"3日先\n大阪", "大阪", 3, false, true, true}, {"10日先大阪の天気", "大阪", 0, false, false, true},
+		{"大阪の天気 https://example.com　明日", "大阪", 1, false, true, true}, {"明日の大阪の天気（https://example.com/）傘いる？", "大阪", 1, true, true, true}, {"https://example.com/a　明日の大阪の天気は？", "大阪", 1, false, true, true}, {"大阪のホテルhttps://example.com/today", "大阪", 0, false, true, false},
+		{"大阪、あすなら晴れる？", "大阪", 1, false, true, true}, {"大阪ってきょうは暑い？", "大阪", 0, false, true, true}, {"おおさかだよね、天気は？", "大阪", 0, false, true, true},
+		{"来週の大阪の天気", "大阪", 0, false, false, true}, {"昨日大阪行った", "大阪", 0, false, false, false}, {"大阪、日曜どう？", "大阪", 0, false, false, false}, {"明日の大阪", "大阪", 1, false, true, true}, {"きょうの大阪", "大阪", 0, false, true, true},
 	} {
 		t.Run(tc.text, func(t *testing.T) {
 			place, found := findPlaceWithReadings(tc.text)
