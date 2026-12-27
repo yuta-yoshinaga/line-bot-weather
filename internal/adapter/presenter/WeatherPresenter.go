@@ -28,7 +28,7 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 		if output.Forecast == nil || len(output.Forecast.List) == 0 {
 			return weatherUnavailableText
 		}
-		return weatherPresenter.tomorrowText(output)
+		return weatherPresenter.dayText(output)
 	}
 	if err := weatherPresenter.validate(output); err != nil {
 		return weatherUnavailableText
@@ -56,7 +56,7 @@ func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter
 	return result
 }
 
-func (weatherPresenter WeatherPresenter) tomorrowText(output *usecasepresenter.WeatherOutput) string {
+func (weatherPresenter WeatherPresenter) dayText(output *usecasepresenter.WeatherOutput) string {
 	maxTemp, minTemp, maxPop := output.Forecast.List[0].Main.Temp, output.Forecast.List[0].Main.Temp, 0.0
 	var daytime *domain.ForecastEntry
 	dayDistance := time.Duration(1<<63 - 1)

@@ -188,8 +188,7 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 		return weatherLineUnsupportedDate, false, "unsupported-date"
 	}
 	input.Day = day
-	intentText := strings.ReplaceAll(message, "明日香", "")
-	intentText = strings.ReplaceAll(intentText, "日傘", "")
+	intentText := removeNonDatePhrases(message)
 	input.Umbrella = strings.Contains(intentText, "傘")
 	kind := "now"
 	if input.Day == 1 {
