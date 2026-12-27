@@ -3,7 +3,7 @@
 [![CI](https://github.com/yuta-yoshinaga/line-bot-weather/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/yuta-yoshinaga/line-bot-weather/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-都道府県名か位置情報を送ると、その場所の現在の天気を返す LINE チャットボットです。
+都道府県名か位置情報を送ると、その場所の現在の天気に加えて、これから 24 時間の最高・最低気温と降水確率を返す LINE チャットボットです。
 見様見真似で Go とクリーンアーキテクチャを使って実装しました。天気は [OpenWeatherMap](https://openweathermap.org/) から取得しています。
 
 ## 使い方
@@ -19,7 +19,8 @@ LINE のトークでメッセージを送ります。
 返信の例:
 
 ```text
-東京都の本日の天気は曇りがち。現在の気温は2.56°、最高気温は3.24°、最低気温は0.83°です。
+東京都の現在の天気は曇りがち、気温は3°です。
+これから24時間の最高気温は9°、最低気温は1°、降水確率は最大40%です。
 ```
 
 天気を取得できなかったときは、「天気を取得できませんでした。時間をおいてお試しください。」と返します。
@@ -69,6 +70,8 @@ curl http://localhost:8080/          # 東京の天気
 | `/` | 東京の天気をテキストで返す |
 | `/callback` | LINE の Webhook。署名が正しくないリクエストは 400 で拒否する |
 | `/healthz` | ヘルスチェック。天気 API は呼ばない |
+
+上記以外のパスへのリクエストは 404 を返します。
 
 LINE から使うには、LINE Developers で Webhook URL に `https://<公開したホスト>/callback` を設定し、Webhook の利用をオンにします。
 

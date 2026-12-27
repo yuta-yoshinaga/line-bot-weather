@@ -52,7 +52,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 
 `cmd/server` -> `internal/infrastructure` -> `internal/adapter` -> `internal/usecase` -> `internal/domain`
 
-- **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
+- **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Forecast`, `ForecastEntry`, `ForecastMain`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
 - **`internal/usecase`**: Business logic (`WeatherInteractor`), input structs, repository interface, and repository mock.
 - **`internal/usecase/presenter`**: `WeatherOutput`, `WeatherPresenterIF`, and its mock.
 - **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`) and interfaces.
@@ -61,7 +61,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`) and DI wiring (`FactoryMethod.go`).
 
 - **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
-- **HTTP entrypoints**: `/` (`GetWeather`), `/callback` (`GetWeatherLine`), and `/healthz` (Render health check; does not call the weather API) in [`cmd/server/main.go`](cmd/server/main.go).
+- **HTTP entrypoints**: [`internal/infrastructure/web/Routes.go`](internal/infrastructure/web/Routes.go) registers only `GET /` (`GetWeather`), `POST /callback` (`GetWeatherLine`), and `GET /healthz` (Render health check; does not call the weather API). Other paths return 404.
 - Render build command must target `./cmd/server`.
 - Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
 
