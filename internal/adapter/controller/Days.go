@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var daysAfterPattern = regexp.MustCompile(`([0-9０-９一二三四五六七八九十百千]+)[ 　]*日[ 　]*(?:後|先)`)
@@ -14,18 +15,28 @@ var dayContinuationPattern = regexp.MustCompile(`^(?:後|先|間|市|町)`)
 // 「あすか」のような語を明日と読まないよう、前後の文字を見る
 var asuPattern = regexp.MustCompile(`あす(?:[のはも傘雨晴天、。？?! 　]|$)|(?:^|[、。 　])あす(?:[^かた]|$)`)
 var tomorrowPlacePattern = regexp.MustCompile(`明日(香[川取美南芝])`)
-var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "", "とうきょう", "", "きょうと", "")
+var nonDateNames = strings.NewReplacer("千日前", "", "三日月", "", "一日中", "", "あすなろ", "", "べんきょう", "", "とうきょう", "", "きょうと", "")
 var dayUmbrellaPattern = regexp.MustCompile(`([明今後本昨土平休祝毎曜0-9０-９一二三四五六七八九十])日傘`)
 var unsupportedMonthDayPattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+月[ 　]*[0-9０-９一二三四五六七八九十百千]+日`)
 var unsupportedSlashDatePattern = regexp.MustCompile(`[0-9０-９一二三四五六七八九十百千]+/[0-9０-９一二三四五六七八九十百千]+`)
-var sharedDayWordsPattern = regexp.MustCompile(`(?:明々後日|明明後日|明後日|あさって|しあさって|明日|あした|あす|今日|きょう|本日|[0-9０-９一二三四五六七八九十百千]+[ 　]*日(?:後|先))`)
+var japaneseDayWords = []string{"明々後日", "明明後日", "しあさって", "明後日", "あさって", "明日", "あした", "あす", "本日", "今日", "きょう", "再来週", "来週", "週末", "土日", "昨日", "おととい", "一昨日", "来月", "来年", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"}
+var japaneseDayWordPattern = regexp.MustCompile(japaneseDayWordAlternation())
+var sharedDayWordsPattern = regexp.MustCompile(`(?:` + japaneseDayWordPattern.String() + `|[0-9０-９一二三四五六七八九十百千]+[ 　]*日(?:後|先))`)
 var englishDayPattern = regexp.MustCompile(`\b(?:day +after +tomorrow|asatte|tomorrow|ashita|today|kyou)\b`)
-var englishUnsupportedDayPattern = regexp.MustCompile(`\b(?:next +week|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b`)
-var kyotoDateContinuationPattern = regexp.MustCompile(`^(?:明日|明後日|あした|あす|あさって|[月火水木金土日]曜|[0-9０-９一二三四五六七八九十])`)
+var englishUnsupportedDayPattern = regexp.MustCompile(`\b(?:yesterday|next +month|weekends?|next +week|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b`)
+var kyotoDateContinuationPattern = regexp.MustCompile(`^(?:明日|明後日|あした|あす|あさって|[月火水木金土日]曜(?:日)?|[0-9０-９一二三四五六七八九十百千]+(?:日|月))`)
+
+func japaneseDayWordAlternation() string {
+	words := make([]string, len(japaneseDayWords))
+	for i, word := range japaneseDayWords {
+		words[i] = regexp.QuoteMeta(word)
+	}
+	return strings.Join(words, "|")
+}
 
 // findDay は受信文から予報日を読み取る。明日香村は日付として扱わない。
 func findDay(text string) (day int, supported bool) {
-	text = normalizeDayEnglish(normalizeKyotoDay(text))
+	text = normalizeDayEnglish(stripURLs(normalizeKyotoDay(text)))
 	intentText := removeNonDatePhrases(text)
 	englishIndex := -1
 	if loc := englishDayPattern.FindStringIndex(text); loc != nil {
@@ -38,8 +49,8 @@ func findDay(text string) (day int, supported bool) {
 	if unsupportedEnglishIndex >= 0 && (englishIndex < 0 || unsupportedEnglishIndex < englishIndex) {
 		englishIndex = unsupportedEnglishIndex
 	}
-	japaneseIndex := firstJapaneseDayIndex(text)
-	if englishIndex >= 0 && (japaneseIndex < 0 || englishIndex < japaneseIndex) {
+	japaneseIndex := firstJapaneseDayIndex(removeNonDatePhrases(text))
+	if englishIndex >= 0 && japaneseIndex < 0 {
 		if englishUnsupportedDayPattern.FindStringIndex(text) != nil && unsupportedEnglishIndex == englishIndex {
 			return 0, false
 		}
@@ -52,7 +63,7 @@ func findDay(text string) (day int, supported bool) {
 		}
 		return 0, true
 	}
-	if match := daysAfterPattern.FindStringSubmatch(intentText); match != nil {
+	if match := validDaysAfterMatch(intentText); match != nil {
 		n, ok := parseDayNumber(match[1])
 		if !ok || n > 4 {
 			return 0, false
@@ -94,10 +105,26 @@ func findDay(text string) (day int, supported bool) {
 	return 0, true
 }
 
+// validDaysAfterMatch は「3日後」「3日先」を返す。「15日先方と」「1日先に着く」のような別の言葉は除く。
+func validDaysAfterMatch(text string) []string {
+	for _, loc := range daysAfterPattern.FindAllStringSubmatchIndex(text, -1) {
+		end := loc[1]
+		if strings.HasSuffix(text[loc[0]:loc[1]], "先") && end < len(text) {
+			next, _ := utf8.DecodeRuneInString(text[end:])
+			if strings.ContainsRune("に方生輩着発勝", next) {
+				continue
+			}
+		}
+		return []string{text[loc[0]:loc[1]], text[loc[2]:loc[3]]}
+	}
+	return nil
+}
+
 func firstJapaneseDayIndex(text string) int {
 	first := -1
-	for _, word := range []string{"明々後日", "明明後日", "しあさって", "明後日", "あさって", "明日", "あした", "あす", "本日", "今日", "きょう", "再来週", "来週", "週末", "土日", "昨日", "おととい", "一昨日", "来月", "来年", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"} {
-		if at := strings.Index(text, word); at >= 0 && (first < 0 || at < first) {
+	for _, word := range japaneseDayWords {
+		at := strings.Index(text, word)
+		if at >= 0 && (first < 0 || at < first) {
 			first = at
 		}
 	}

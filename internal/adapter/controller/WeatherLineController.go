@@ -157,16 +157,17 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		if messageEvent.ReplyToken == "00000000000000000000000000000000" {
 			return
 		}
-		selectedPlace, found := findPlaceWithReadings(message.Text)
+		cleanText := stripURLs(message.Text)
+		selectedPlace, found := findPlaceWithReadings(cleanText)
 		if found {
 			input.Name = selectedPlace.name
 			input.Lat = selectedPlace.lat
 			input.Lon = selectedPlace.lon
 		}
-		if isGroupSource(messageEvent.Source) && (!found || !hasGroupWeatherIntent(message.Text)) {
+		if isGroupSource(messageEvent.Source) && (!found || !hasGroupWeatherIntent(cleanText)) {
 			return
 		}
-		reply, shouldGetWeather, kind := weatherLineReply(message.Text, found, input)
+		reply, shouldGetWeather, kind := weatherLineReply(cleanText, found, input)
 		if shouldGetWeather {
 			reply = weatherController.interactor.GetWeather(input)
 		}
@@ -205,12 +206,23 @@ func isGroupSource(source webhook.SourceInterface) bool {
 }
 
 func hasGroupWeatherIntent(message string) bool {
+	message = stripURLs(message)
+	if _, found := findPlaceWithReadings(message); !found {
+		return false
+	}
 	intentText := normalizeDayEnglish(removeNonDatePhrases(message))
-	return groupIntentPattern.MatchString(intentText) || asuPattern.MatchString(intentText)
+	if _, kanjiFound := findPlace(message); kanjiFound {
+		return groupIntentPattern.MatchString(intentText) || asuPattern.MatchString(intentText)
+	}
+	return kanaGroupIntentPattern.MatchString(intentText)
 }
 
-// groupIntentPattern は、グループで天気を聞いているとみなす語。「きょうだい」や「training」は含めない
-var groupIntentPattern = regexp.MustCompile(`天気|てんき|傘|予報|よほう|気温|雨|雪|晴れ|降水|今日|きょう(?:[のはも、 ]|$)|本日|明日|あした|明後日|あさって|日後|日先|\b(?:weather|forecast|umbrella|rain|tenki|today|tomorrow)\b`)
+// groupIntentPattern は、漢字の地名と一緒にあるとき、グループで天気を聞いているとみなす語。
+// 「来週大阪行く」「15日先方と」のような雑談に返信しないよう、日の語は findDay より絞る
+var groupIntentPattern = regexp.MustCompile(`天気|てんき|傘|予報|よほう|気温|雨|雪|晴れ|降水|今日|きょう(?:[のはも、 \n]|$)|本日|明日|あした|明後日|あさって|日後|日先(?:[^に方生輩着発勝]|$)|\b(?:weather|forecast|umbrella|rain|tenki|today|tomorrow)\b`)
+
+// kanaGroupIntentPattern は、かなやローマ字の地名のときの語。人名や普通の言葉と重なりやすいので、はっきり天気を聞く語に限る
+var kanaGroupIntentPattern = regexp.MustCompile(`天気|てんき|傘|\b(?:weather|forecast|tenki|umbrella|kasa)\b`)
 
 var umbrellaReadingPattern = regexp.MustCompile(`かさ(?:は|が)?(?:いる|要る|いります|必要|ひつよう)`)
 var umbrellaEnglishPattern = regexp.MustCompile(`\b(?:umbrella|kasa)\b`)
@@ -221,6 +233,7 @@ func logReply(kind string, ok bool, delivery *webhook.DeliveryContext) {
 
 // weatherLineReply は受信文から天気取得の要否と固定返信を決める。
 func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (string, bool, string) {
+	message = stripURLs(message)
 	if !found {
 		return weatherLineUsageGuidance, false, "guidance"
 	}

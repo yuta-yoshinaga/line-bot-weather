@@ -261,7 +261,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			}{
 				{"大阪", false, false}, {"大阪行きたい", false, false}, {"こんにちは", false, false}, {"傘忘れた", false, false}, {"奈良県明日香村", false, false}, {"今大阪にいる", false, false}, {"30日大阪行く", false, false}, {"来週大阪行く", false, false}, {"小雨のみとの予報です", false, false}, {"おはなは明日届く", false, false}, {"大阪 training", false, false}, {"大阪trainで行く", false, false}, {"大阪できょうだいと会う", false, false}, {"大阪のあすなろ", false, false},
 				{"大阪の天気", true, true}, {"おおさかのてんき", true, true}, {"明日の大阪", true, true}, {"大阪、傘いる？", true, true}, {"来週の大阪の天気", true, false},
-				{"あすの大阪", true, true}, {"きょうの大阪", true, true}, {"3日先の大阪", true, true}, {"weather in Osaka", true, true}, {"大阪、あすは？", true, true}, {"Osaka tomorrow", true, true}, {"本日の大阪", true, true},
+				{"あすの大阪", true, true}, {"きょうの大阪", true, true}, {"3日先の大阪", true, true}, {"weather in Osaka", true, true}, {"大阪、あすは？", true, true}, {"Osaka tomorrow", false, false}, {"本日の大阪", true, true},
 			} {
 				reset()
 				m := mockusecase.NewWeatherInteractorMock()
