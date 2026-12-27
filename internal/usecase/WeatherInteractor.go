@@ -26,38 +26,38 @@ func NewWeatherInteractor(repository OpenWeatherMapRepositoryIF, presenter prese
 	return weatherInteractor
 }
 
-// GetCurrentWeather 天気情報取得メソッド
-func (weatherInteractor WeatherInteractor) GetCurrentWeather(input *WeatherInput) string {
+// GetWeather 天気情報取得メソッド
+func (weatherInteractor WeatherInteractor) GetWeather(input *WeatherInput) string {
+	if input.Day == 1 {
+		return weatherInteractor.getTomorrowWeather(input)
+	}
 	weatherOutput := new(presenter.WeatherOutput)
-	query := ""
-	if input.Lat != "" {
-		query += "lat=" + input.Lat
-	}
-	if input.Lon != "" {
-		if query != "" {
-			query += "&"
-		}
-		query += "lon=" + input.Lon
-	}
-	if query != "" {
-		query += "&"
-	}
-	query += "appid=" + input.Appid + "&lang=ja&units=metric"
-	weatherOutput.Tomorrow = input.Tomorrow
-	weatherOutput.Umbrella = input.Umbrella
-	if input.Tomorrow {
+	weatherOutput.Day = input.Day
+	weatherOutput.Weather = weatherInteractor.repository.GetCurrentWeather(input.Lat, input.Lon)
+	if weatherOutput.Weather != nil {
 		weatherOutput.Name = input.Name
-		// 0 時に聞かれても明日の 21 時まで届く件数。
-		forecast := weatherInteractor.repository.GetForecast(query + "&cnt=16")
-		weatherOutput.Forecast = tomorrowForecast(forecast, weatherInteractor.now())
-		return weatherInteractor.presenter.GetWeatherText(weatherOutput)
-	}
-	weatherOutput.Weather = weatherInteractor.repository.GetCurrentWeather(query)
-	if weatherOutput.Weather != nil && input.Name != "" {
-		weatherOutput.Weather.Name = input.Name
+		if weatherOutput.Name == "" {
+			weatherOutput.Name = weatherOutput.Weather.Name
+		}
 	}
 	if weatherOutput.Weather != nil && len(weatherOutput.Weather.Weather) > 0 {
-		weatherOutput.Forecast = weatherInteractor.repository.GetForecast(query + "&cnt=8")
+		weatherOutput.Forecast = weatherInteractor.repository.GetForecast(input.Lat, input.Lon, 8)
+	}
+	if input.Umbrella && weatherOutput.Weather != nil && len(weatherOutput.Weather.Weather) > 0 {
+		weatherOutput.Umbrella = umbrellaAdvice(weatherOutput.Weather, weatherOutput.Forecast)
+	}
+	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
+}
+
+func (weatherInteractor WeatherInteractor) getTomorrowWeather(input *WeatherInput) string {
+	weatherOutput := new(presenter.WeatherOutput)
+	weatherOutput.Day = input.Day
+	weatherOutput.Name = input.Name
+	// 0 時に聞かれても明日の 21 時まで届く件数。
+	forecast := weatherInteractor.repository.GetForecast(input.Lat, input.Lon, 16)
+	weatherOutput.Forecast = tomorrowForecast(forecast, weatherInteractor.now())
+	if input.Umbrella && weatherOutput.Forecast != nil {
+		weatherOutput.Umbrella = umbrellaAdvice(nil, weatherOutput.Forecast)
 	}
 	return weatherInteractor.presenter.GetWeatherText(weatherOutput)
 }

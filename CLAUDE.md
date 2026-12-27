@@ -23,7 +23,7 @@ go run ./cmd/server              # Start HTTP server on :$PORT
 
 # Test & coverage
 go test ./...
-go test -v -run ^TestWeatherInteractor_GetCurrentWeather$ ./internal/usecase   # Single test
+go test -v -run ^TestWeatherInteractor_GetWeather$ ./internal/usecase   # Single test
 go test -coverprofile=coverage.out -covermode=set ./...                # Coverage profile
 
 # Format & lint
@@ -58,12 +58,15 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`) and interfaces.
 - **`internal/adapter/controller/usecase`**: `WeatherInteractor_mock.go` for controller tests.
 - **`internal/adapter/presenter`**: Formats weather output into reply text (`WeatherPresenter`).
-- **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`) and DI wiring (`FactoryMethod.go`).
+- **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`), five-minute response cache (`CachedRepository`), and DI wiring (`FactoryMethod.go`).
 
 - **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
 - **HTTP entrypoints**: [`internal/infrastructure/web/Routes.go`](internal/infrastructure/web/Routes.go) registers only `GET /` (`GetWeather`), `POST /callback` (`GetWeatherLine`), and `GET /healthz` (Render health check; does not call the weather API). Other paths return 404.
 - Render build command must target `./cmd/server`.
 - Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
+- OpenWeatherMap credentials and request parameters are owned by `OpenWeatherMapRepository`; callers provide coordinates and forecast count.
+- `WeatherInteractor.GetWeather` selects current or tomorrow forecasts and computes umbrella advice; the presenter formats the supplied advice and reply text.
+- The LINE reply client has a 10-second default timeout. Tests may override the controller's private timeout to exercise timeout handling.
 
 ## Testing
 

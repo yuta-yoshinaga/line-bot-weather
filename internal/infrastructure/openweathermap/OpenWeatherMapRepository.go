@@ -18,25 +18,30 @@ const openWeatherMapClientTimeout = 5 * time.Second
 // OpenWeatherMapRepository 天気情報取得リポジトリ
 type OpenWeatherMapRepository struct {
 	weatherURL string
+	appid      string
 	client     *http.Client
 }
 
 // NewOpenWeatherMapRepository コンストラクタ
-func NewOpenWeatherMapRepository(weatherURL string) *OpenWeatherMapRepository {
+func NewOpenWeatherMapRepository(weatherURL, appid string) *OpenWeatherMapRepository {
 	openWeatherMapRepository := new(OpenWeatherMapRepository)
 	openWeatherMapRepository.weatherURL = weatherURL
+	openWeatherMapRepository.appid = appid
 	openWeatherMapRepository.client = &http.Client{Timeout: openWeatherMapClientTimeout}
 	return openWeatherMapRepository
 }
 
 // GetCurrentWeather 天気情報取得メソッド
-func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query string) *domain.CurrentWeather {
+func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(lat, lon string) *domain.CurrentWeather {
 	currentWeather := new(domain.CurrentWeather)
-	resp, err := openWeatherMapRepository.get(query)
+	resp, err := openWeatherMapRepository.get(openWeatherMapRepository.query(lat, lon, 0))
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
 	byteArray, _ := io.ReadAll(resp.Body)
 	jsonBytes := ([]byte)(byteArray)
 	if err := json.Unmarshal(jsonBytes, currentWeather); err != nil {
@@ -47,7 +52,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(query
 }
 
 // GetForecast 3時間ごとの天気予報取得メソッド
-func (openWeatherMapRepository OpenWeatherMapRepository) GetForecast(query string) *domain.Forecast {
+func (openWeatherMapRepository OpenWeatherMapRepository) GetForecast(lat, lon string, count int) *domain.Forecast {
 	parsedURL, err := url.Parse(openWeatherMapRepository.weatherURL)
 	if err != nil {
 		return nil
@@ -60,7 +65,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetForecast(query strin
 	pathParts[len(pathParts)-1] = "forecast"
 	parsedURL.Path = strings.Join(pathParts, "/")
 	forecast := new(domain.Forecast)
-	resp, err := openWeatherMapRepository.getFromURL(parsedURL.String(), query)
+	resp, err := openWeatherMapRepository.getFromURL(parsedURL.String(), openWeatherMapRepository.query(lat, lon, count))
 	if err != nil {
 		return nil
 	}
@@ -77,6 +82,23 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetForecast(query strin
 		return nil
 	}
 	return forecast
+}
+
+func (openWeatherMapRepository OpenWeatherMapRepository) query(lat, lon string, count int) string {
+	values := url.Values{}
+	if lat != "" {
+		values.Set("lat", lat)
+	}
+	if lon != "" {
+		values.Set("lon", lon)
+	}
+	values.Set("appid", openWeatherMapRepository.appid)
+	values.Set("lang", "ja")
+	values.Set("units", "metric")
+	if count > 0 {
+		values.Set("cnt", fmt.Sprint(count))
+	}
+	return values.Encode()
 }
 
 func (openWeatherMapRepository OpenWeatherMapRepository) get(query string) (*http.Response, error) {
