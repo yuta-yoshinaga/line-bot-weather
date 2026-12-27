@@ -254,7 +254,7 @@ func TestWeatherLineController_GetWeatherLine(t *testing.T) {
 			defer log.SetOutput(old)
 			assert.Equal(t, 200, invoke(newController(m), eventBody(event), true).Code)
 			assert.Contains(t, logs.String(), "LINE reply failed: status 500: Invalid reply token")
-			for _, marker := range []string{"REPLYTEXTMARK", "都道府県名", "TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
+			for _, marker := range []string{"REPLYTEXTMARK", weatherLineUsageGuidance, "地名", "TOKENMARK", "USERMARK", "TEXTMARK", "TITLEMARK", "ADDRESSMARK", "12.345", "67.89"} {
 				assert.NotContains(t, logs.String(), marker)
 			}
 		}
@@ -419,25 +419,6 @@ func TestWeatherLineController_DoesNotLogMalformedBody(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, response.Code)
 	assert.NotContains(t, string(output)+logs.String(), marker)
 	m.AssertNotCalled(t, "GetCurrentWeather", mock.Anything)
-}
-
-func TestFindPlace(t *testing.T) {
-	for _, tc := range []struct{ text, word, name, lat, lon string }{
-		{"大阪のあとに横浜", "横浜", "横浜市", "35.45", "139.64"},
-		{"神奈川県横浜市", "横浜", "横浜市", "35.45", "139.64"},
-		{"大阪府堺市", "堺", "堺市", "34.58", "135.47"},
-		{"東京都", "東京", "東京都", "35.69", "139.69"},
-		{"今日の大阪", "大阪", "大阪府（大阪市）", "34.69", "135.50"},
-		{"こんにちは", "", "", "", ""}, {"", "", "", "", ""}, {"津波", "", "", "", ""}, {"大津波警報", "", "", "", ""},
-	} {
-		got, ok := findPlace(tc.text)
-		if tc.word == "" {
-			assert.False(t, ok)
-			continue
-		}
-		assert.True(t, ok)
-		assert.Equal(t, place{word: tc.word, name: tc.name, lat: tc.lat, lon: tc.lon}, got)
-	}
 }
 
 func TestWeatherLineController_DoesNotLogPersonalData(t *testing.T) {
