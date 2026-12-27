@@ -37,7 +37,8 @@ func TestLocationPostbackRoundTrip(t *testing.T) {
 }
 
 func TestParseLocationPostbackRejectsInvalidData(t *testing.T) {
-	for _, data := range []string{"", "v=2&lat=1&lon=2&day=1&umbrella=0", "v=1&lat=91&lon=2&day=1&umbrella=0", "v=1&lat=NaN&lon=2&day=1&umbrella=0", "v=1&lat=Inf&lon=2&day=1&umbrella=0", "v=1&lat=x&lon=2&day=1&umbrella=0", "v=1&lat=1&lon=181&day=1&umbrella=0", "v=1&lat=1&day=1&umbrella=0", "v=1&lat=1&lon=2&day=5&umbrella=0", "v=1&lat=1&lon=2&day=1&umbrella=2"} {
+	assert.Empty(t, makeLocationPostback("34.69", "135.50", 5, false))
+	for _, data := range []string{"", "v=2&lat=1&lon=2&day=1&umbrella=0", "v=1&lat=91&lon=2&day=1&umbrella=0", "v=1&lat=NaN&lon=2&day=1&umbrella=0", "v=1&lat=Inf&lon=2&day=1&umbrella=0", "v=1&lat=x&lon=2&day=1&umbrella=0", "v=1&lat=1&lon=181&day=1&umbrella=0", "v=1&lat=1&day=1&umbrella=0", "v=1&lat=1&lon=2&day=5&umbrella=0", "v=1&lat=1&lon=2&day=5&umbrella=1", "v=1&lat=1&lon=2&day=1&umbrella=2"} {
 		t.Run(data, func(t *testing.T) { _, ok := parseLocationPostback(data); assert.False(t, ok) })
 	}
 }
@@ -49,12 +50,12 @@ func TestLocationQuickReplyJSON(t *testing.T) {
 	var got map[string]any
 	require.NoError(t, json.Unmarshal(data, &got))
 	items := got["quickReply"].(map[string]any)["items"].([]any)
-	require.Len(t, items, 3)
+	require.Len(t, items, 4)
 	for i, want := range []struct {
 		label, display string
 		day            int
 		umbrella       string
-	}{{"明日", "明日の天気", 1, "0"}, {"明後日", "明後日の天気", 2, "0"}, {"傘いる？", "傘いる？", 0, "1"}} {
+	}{{"明日", "明日の天気", 1, "0"}, {"明後日", "明後日の天気", 2, "0"}, {"傘いる？", "傘いる？", 0, "1"}, {"5日間", "5日間の天気", 0, "0"}} {
 		item := items[i].(map[string]any)
 		assert.Equal(t, "action", item["type"])
 		action := item["action"].(map[string]any)
@@ -66,8 +67,38 @@ func TestLocationQuickReplyJSON(t *testing.T) {
 		assert.Equal(t, "1", values.Get("v"))
 		assert.Equal(t, "34.69", values.Get("lat"))
 		assert.Equal(t, "135.50", values.Get("lon"))
-		assert.Equal(t, strconv.Itoa(want.day), values.Get("day"))
+		wantDay := strconv.Itoa(want.day)
+		if want.label == "5日間" {
+			wantDay = "week"
+		}
+		assert.Equal(t, wantDay, values.Get("day"))
 		assert.Equal(t, want.umbrella, values.Get("umbrella"))
+	}
+}
+
+func TestPlacePostbackRoundTripAndValidation(t *testing.T) {
+	assert.Empty(t, makePlacePostback("東京都", 5, false))
+	seen := map[string]bool{}
+	for _, candidate := range append(append([]place{}, prefectures...), cities...) {
+		if seen[candidate.name] {
+			t.Fatalf("place name is not unique: %q", candidate.name)
+		}
+		seen[candidate.name] = true
+		data := makePlacePostback(candidate.name, 4, true)
+		require.LessOrEqual(t, len(data), 300)
+		input, isPlace, ok := parseWeatherPostback(data)
+		require.True(t, ok)
+		require.True(t, isPlace)
+		assert.Equal(t, candidate.name, input.Name)
+		assert.Equal(t, candidate.lat, input.Lat)
+		assert.Equal(t, candidate.lon, input.Lon)
+		assert.Equal(t, 4, input.Day)
+		assert.True(t, input.Umbrella)
+		assert.False(t, input.LocalDate)
+	}
+	for _, data := range []string{"v=2&place=missing&day=0&umbrella=0", "v=2&place=%E6%9D%B1%E4%BA%AC%E9%83%BD&day=5&umbrella=0", "v=2&place=%E6%9D%B1%E4%BA%AC%E9%83%BD&day=5&umbrella=1", "v=2&place=%E6%9D%B1%E4%BA%AC%E9%83%BD&day=0&umbrella=2", "v=2&place=%E6%9D%B1%E4%BA%AC%E9%83%BD&day=0&umbrella=0&extra=x", "v=2&place=%E6%9D%B1%E4%BA%AC%E9%83%BD&place=%E5%A4%A7%E9%98%AA&day=0&umbrella=0", "v=2&place=%E6%9D%B1%E4%BA%AC%E9%83%BD&day=0&day=1&umbrella=0"} {
+		_, _, ok := parseWeatherPostback(data)
+		assert.False(t, ok, data)
 	}
 }
 

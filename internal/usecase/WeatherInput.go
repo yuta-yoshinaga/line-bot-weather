@@ -8,4 +8,5 @@ type WeatherInput struct {
 	Day       int
 	Umbrella  bool
 	LocalDate bool
+	Week      bool
 }
