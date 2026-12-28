@@ -62,7 +62,7 @@ func TestReplyWeatherRetriesOnlyBadRequest(t *testing.T) {
 			require.NoError(t, err)
 			quickReply := &messaging_api.QuickReply{Items: []messaging_api.QuickReplyItem{{Type: "action", Action: &messaging_api.MessageAction{Label: "again", Text: "again"}}}}
 			report := &presenter.WeatherReport{Text: "plain fallback", Card: &presenter.WeatherCard{Title: "Today", Place: "Osaka"}}
-			ok := replyWeather(bot, "reply-token", report, quickReply)
+			ok := replyReports(bot, "reply-token", []*presenter.WeatherReport{report}, quickReply)
 			if status == http.StatusBadRequest {
 				require.True(t, ok)
 				require.EqualValues(t, 2, calls.Load())
@@ -83,7 +83,7 @@ func TestReplyWeatherDoesNotRetryTransportFailure(t *testing.T) {
 	var calls atomic.Int32
 	bot, err := messaging_api.NewMessagingApiAPI("token", messaging_api.WithHTTPClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { calls.Add(1); return nil, errors.New("timeout") })}))
 	require.NoError(t, err)
-	ok := replyWeather(bot, "reply-token", &presenter.WeatherReport{Text: "plain", Card: &presenter.WeatherCard{Title: "Today"}}, nil)
+	ok := replyReports(bot, "reply-token", []*presenter.WeatherReport{{Text: "plain", Card: &presenter.WeatherCard{Title: "Today"}}}, nil)
 	require.False(t, ok)
 	require.EqualValues(t, 1, calls.Load())
 }

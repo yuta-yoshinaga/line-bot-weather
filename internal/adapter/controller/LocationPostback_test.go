@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	mockusecase "github.com/yuta-yoshinaga/line-bot-weather/internal/adapter/controller/usecase"
+	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
 )
 
 func TestLocationPostbackRoundTrip(t *testing.T) {
@@ -44,7 +45,7 @@ func TestParseLocationPostbackRejectsInvalidData(t *testing.T) {
 }
 
 func TestLocationQuickReplyJSON(t *testing.T) {
-	quickReply := locationQuickReply("34.694", "135.504")
+	quickReply := weatherQuickReply([]usecase.WeatherInput{{Lat: "34.694", Lon: "135.504"}}, false)
 	data, err := json.Marshal(&messaging_api.TextMessage{Text: "weather", QuickReply: quickReply})
 	require.NoError(t, err)
 	var got map[string]any
