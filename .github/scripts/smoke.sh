@@ -52,9 +52,23 @@ WEATHER = {"name": "FAKE", "weather": [{"id": 800, "description": "晴れ"}], "m
 FORECAST = {"list": [{"main": {"temp": 9.1}, "pop": 0.4}, {"main": {"temp": 3.2}, "pop": 0.1}]}
 
 
+seen = {}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.partition("?")[0]
+        # /challenge-after-N/ は N 回だけ ok を返し、その後は Cloudflare の確認画面をまねる。/busy/ はただの 429
+        site = path.split("/")[1]
+        if site == "busy" or site.startswith("challenge-after-"):
+            seen[site] = seen.get(site, 0) + 1
+            passed = site != "busy" and seen[site] <= int(site.rpartition("-")[2])
+            self.send_response(200 if passed else 429)
+            if not passed and site != "busy":
+                self.send_header("cf-mitigated", "challenge")
+            self.end_headers()
+            self.wfile.write(b"ok")
+            return
         reply = {"/data/2.5/weather": WEATHER, "/data/2.5/forecast": FORECAST}.get(path)
         if path.endswith("/forecast") and os.path.exists(sys.argv[2]):
             reply = None
@@ -93,6 +107,13 @@ calls=$(weather_calls)
 [[ $(status -X POST -d '{}' "http://127.0.0.1:$app_port/callback") == 400 ]] || fail "an unsigned callback was not 400"
 [[ $(weather_calls) == "$calls" ]] || fail "a rejected request called the weather API"
 bash .github/scripts/verify.sh "http://127.0.0.1:$app_port" || fail "verify.sh reported a healthy server as broken"
+
+# 途中から Cloudflare に止められても、サーバーの故障 (1) とは分けて 3 で終わる
+for site in challenge-after-0:3 challenge-after-1:3 challenge-after-2:3 busy:1; do
+  code=0
+  bash .github/scripts/verify.sh "http://127.0.0.1:$api_port/${site%:*}" >"$tmp/verify.log" 2>&1 || code=$?
+  [[ $code == "${site#*:}" ]] || fail "verify.sh returned $code for ${site%:*}: $(<"$tmp/verify.log")"
+done
 
 stop_app
 touch "$tmp/forecast-down"
