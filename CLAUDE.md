@@ -47,7 +47,7 @@ for t in .claude/hooks/*.test.sh .agents/hooks/*.test.sh; do bash "$t" || echo "
 | `CHANNEL_TOKEN` | LINE Messaging API channel access token |
 | `PORT` | HTTP listen port |
 
-The application does **not** load `.env` files — [`cmd/server/main.go`](cmd/server/main.go) reads only `os.Getenv`. [`.env.example`](.env.example) lists the API variables (also set `PORT` locally). `APPID`, `WEATHER_URL`, and `PORT` are required; empty `CHANNEL_SECRET` or `CHANNEL_TOKEN` logs one warning and leaves weather endpoints available while LINE callbacks are disabled. SIGINT and SIGTERM trigger graceful shutdown, with a 25-second total deadline for HTTP requests and pending LINE work. Export `.env` manually with `set -a; . ./.env; set +a` before running. Tests must not use the network or environment variables. Run the local startup smoke check with `bash .github/scripts/smoke.sh`; it uses only a local fake weather API.
+The application does **not** load `.env` files — [`cmd/server/main.go`](cmd/server/main.go) reads only `os.Getenv`. [`.env.example`](.env.example) lists the API variables (also set `PORT` locally). `APPID`, `WEATHER_URL`, and `PORT` are required; empty `CHANNEL_SECRET` or `CHANNEL_TOKEN` logs one warning and leaves weather endpoints available while LINE callbacks are disabled. SIGINT and SIGTERM trigger graceful shutdown, with a 25-second total deadline for HTTP requests and pending LINE work. Export `.env` manually with `set -a; . ./.env; set +a` before running. Tests must not use the network or environment variables. Run the local startup smoke check with `bash .github/scripts/smoke.sh`; it uses only a local fake weather API. After a deploy, run `bash .github/scripts/verify.sh dev` (or `prod`) to check the live endpoints; it sends nothing to LINE.
 
 ## Architecture
 
@@ -61,7 +61,7 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 - **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`), Flex weather-card construction, and interfaces.
 - **`internal/adapter/controller/usecase`**: `WeatherInteractor_mock.go` for controller tests.
 - **`internal/adapter/presenter`**: Formats weather output into reply text (`WeatherPresenter`).
-- **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`), five-minute response cache (`CachedRepository`), and DI wiring (`FactoryMethod.go`).
+- **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`), five-minute response cache (`CachedRepository`, which fetches the full five-day forecast once per place), and DI wiring (`FactoryMethod.go`).
 
 - **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
 - **HTTP entrypoints**: [`internal/infrastructure/web/Routes.go`](internal/infrastructure/web/Routes.go) registers only `GET /` (`GetWeather`), `POST /callback` (`GetWeatherLine`), and `GET /healthz` (Render health check; does not call the weather API). Other paths return 404.
