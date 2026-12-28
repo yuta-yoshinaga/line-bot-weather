@@ -1,6 +1,6 @@
 module github.com/yuta-yoshinaga/line-bot-weather
 
-go 1.27.0
+go 1.27.5
 
 require (
 	github.com/line/line-bot-sdk-go/v8 v8.24.0

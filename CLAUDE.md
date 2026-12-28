@@ -7,7 +7,7 @@ LINE chatbot in Go that receives a location (Japanese prefecture or major city n
 | Tool | Version |
 |------|---------|
 | [Go](https://go.dev/) | the version in `go.mod`, or later |
-| [golangci-lint](https://golangci-lint.run/) | v2.15.0 |
+| [golangci-lint](https://golangci-lint.run/) | v2.16.0 |
 | `goimports` | any (`golang.org/x/tools/cmd/goimports`) |
 | [jq](https://jqlang.github.io/jq/) | any (used by hooks) |
 | [Python](https://www.python.org/) | 3.x (used by hooks) |
