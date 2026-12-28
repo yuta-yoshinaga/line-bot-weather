@@ -74,8 +74,9 @@ func TestCardContents(t *testing.T) {
 		output            presenter.WeatherOutput
 		want              []string
 	}{
-		{"今", "kilo", "#FFE8B3", presenter.WeatherOutput{Name: osakaName, Weather: now(800, "01d"), Forecast: list(entry(28, 15, 9.2, .1, 800, "晴れ"), entry(28, 21, -2.4, .4, 500, "雨"))},
-			append(nowTexts("☀️ 空の様子"), "これから24時間", "最高", "9°", "最低", "-2°", "降水確率", "40%")},
+		{"今", "mega", "#FFE8B3", presenter.WeatherOutput{Name: osakaName, Weather: now(800, "01d"), Forecast: list(entry(28, 15, 9.2, .1, 800, "晴れ"), entry(28, 21, -2.4, .4, 500, "雨"))},
+			append(nowTexts("☀️ 空の様子"), "これから24時間", "最高", "9°", "最低", "-2°", "降水確率", "40%",
+				"21時ごろから雨の可能性があります。", "15時", "☀️", "9°", "10%", "21時", "🌧️", "-2°", "40%")},
 		{"今・予報なし・夜", "kilo", "#D6DBF5", presenter.WeatherOutput{Name: osakaName, Weather: now(800, "01n")}, nowTexts("🌙 空の様子")},
 		{"今・雷", "kilo", "#C9DDF5", presenter.WeatherOutput{Name: osakaName, Weather: now(211, "11d")}, nowTexts("⛈️ 空の様子")},
 		{"今・雨", "kilo", "#C9DDF5", presenter.WeatherOutput{Name: osakaName, Weather: now(500, "10d")}, nowTexts("🌧️ 空の様子")},
@@ -83,8 +84,8 @@ func TestCardContents(t *testing.T) {
 		{"今・霧", "kilo", "#E3E7EC", presenter.WeatherOutput{Name: osakaName, Weather: now(741, "50d")}, nowTexts("🌫️ 空の様子")},
 		{"今・薄い雲", "kilo", "#DCEBFA", presenter.WeatherOutput{Name: osakaName, Weather: now(801, "02d")}, nowTexts("⛅ 空の様子")},
 		{"今・曇り", "kilo", "#E3E7EC", presenter.WeatherOutput{Name: osakaName, Weather: now(804, "04d")}, nowTexts("☁️ 空の様子")},
-		{"明日", "kilo", "#C9DDF5", presenter.WeatherOutput{Name: osakaName, Day: 1, Forecast: list(entry(28, 6, 3.4, .2, 800, "晴れ"), entry(28, 12, 9.6, .8, 500, "雨"))},
-			[]string{"明日 12/28（月）", osakaName, "🌧️ 雨", "最高", "10°", "最低", "3°", "降水確率", "80%"}},
+		{"明日", "mega", "#C9DDF5", presenter.WeatherOutput{Name: osakaName, Day: 1, Forecast: list(entry(28, 6, 3.4, .2, 800, "晴れ"), entry(28, 12, 9.6, .8, 500, "雨"))},
+			[]string{"明日 12/28（月）", osakaName, "🌧️ 雨", "最高", "10°", "最低", "3°", "降水確率", "80%", "12時ごろから雨の見込みです。", "6時", "☀️", "3°", "20%", "12時", "🌧️", "10°", "80%"}},
 		{"明後日・天気の語なし", "kilo", "#E3E7EC", presenter.WeatherOutput{Name: osakaName, Day: 2, Forecast: list(entry(29, 6, 3, 0, 0, ""), entry(29, 12, 9, 0, 0, ""))},
 			[]string{"明後日 12/29（火）", osakaName, "最高", "9°", "最低", "3°", "降水確率", "0%"}},
 		{"傘・要る", "kilo", "#C9DDF5", presenter.WeatherOutput{Name: osakaName, Umbrella: presenter.UmbrellaNeeded, Weather: now(500, "10d")},
