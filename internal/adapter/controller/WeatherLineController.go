@@ -35,6 +35,7 @@ type WeatherLineController struct {
 	replyTimeout  time.Duration
 	run           func(func()) // 応答後の処理の起動方法。試験では同期実行に差し替える
 	pending       *sync.WaitGroup
+	now           func() time.Time
 }
 
 // NewWeatherLineController creates a LINE controller using the interactor and channel credentials.
@@ -46,6 +47,7 @@ func NewWeatherLineController(interactor usecase.WeatherInteractorIF, ChannelSec
 	weatherController.replyTimeout = weatherLineHTTPTimeout
 	weatherController.run = func(f func()) { go f() }
 	weatherController.pending = new(sync.WaitGroup)
+	weatherController.now = time.Now
 	return weatherController
 }
 
@@ -166,7 +168,11 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		if isGroupSource(messageEvent.Source) && (!found || !hasGroupWeatherIntent(cleanText)) {
 			return
 		}
-		reply, shouldGetWeather, kind := weatherLineReply(cleanText, found, input)
+		now := weatherController.now
+		if now == nil {
+			now = time.Now
+		}
+		reply, shouldGetWeather, kind := weatherLineReply(resolveCalendarDays(cleanText, now()), found, input)
 		var report *presenter.WeatherReport
 		if shouldGetWeather {
 			report = weatherController.interactor.GetWeatherReport(input)
