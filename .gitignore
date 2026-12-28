@@ -1,3 +1,4 @@
 .env
 coverage.out
+_site/
 .claude/settings.local.json

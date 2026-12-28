@@ -11,7 +11,8 @@ import (
 // Render は SIGTERM の 30 秒後に強制終了する。全体の停止期限を 25 秒にする。
 const shutdownTimeout = 25 * time.Second
 
-// Serve は、停止要求時に HTTP 処理と応答後の処理を期限付きで待つ。
+// Serve runs the HTTP server until it exits or ctx is canceled, then waits up to 25 seconds
+// for active requests and the supplied post-response work to finish.
 func Serve(ctx context.Context, listener net.Listener, handler http.Handler, wait func(context.Context) error) error {
 	server := &http.Server{
 		Handler:           handler,

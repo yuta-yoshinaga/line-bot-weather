@@ -1,26 +1,26 @@
 package domain
 
-// Forecast 3時間ごとの天気予報
+// Forecast contains a location and its available three-hour forecast entries.
 type Forecast struct {
-	City City            `json:"city"`
-	List []ForecastEntry `json:"list"`
+	City City            `json:"city"` // Forecast location metadata.
+	List []ForecastEntry `json:"list"` // Forecast entries, normally spaced three hours apart.
 }
 
-// City 予報地点情報
+// City contains the forecast location name and its UTC offset in seconds when available.
 type City struct {
-	Name     string `json:"name"`
-	Timezone *int   `json:"timezone"`
+	Name     string `json:"name"`     // Forecast location name.
+	Timezone *int   `json:"timezone"` // UTC offset in seconds, or nil when not supplied.
 }
 
-// ForecastEntry 3時間ごとの予報データ
+// ForecastEntry contains weather conditions for one forecast time.
 type ForecastEntry struct {
-	Dt      int64        `json:"dt"`
-	Main    ForecastMain `json:"main"`
-	Pop     float64      `json:"pop"`
-	Weather []Weather    `json:"weather"`
+	Dt      int64        `json:"dt"`      // Forecast time as Unix seconds in UTC.
+	Main    ForecastMain `json:"main"`    // Forecast temperature measurements.
+	Pop     float64      `json:"pop"`     // Precipitation probability from 0 to 1.
+	Weather []Weather    `json:"weather"` // Conditions expected at this forecast time.
 }
 
-// ForecastMain 予報時点の気温
+// ForecastMain contains the forecast temperature in Celsius.
 type ForecastMain struct {
-	Temp float64 `json:"temp"`
+	Temp float64 `json:"temp"` // Forecast temperature in Celsius.
 }

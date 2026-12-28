@@ -13,17 +13,20 @@ import (
 const cachedRepositoryTTL = 5 * time.Minute
 const cachedRepositoryMaxEntries = 200
 
+// maxForecastEntries は、無料の予報で取れる件数の上限 (5 日分)。
+const maxForecastEntries = 40
+
 type cacheKey struct {
 	kind, lat, lon string
-	count          int
 }
 type cacheEntry struct {
 	value            any
 	expires, created time.Time
 }
 
-// CachedRepository 天気情報を一定時間共有するリポジトリ
-// キャッシュした値は複数の返信で共有されるため、利用側は書き換えない。
+// CachedRepository keeps up to 200 successful responses for five minutes and shares them across
+// callers, who must not modify them. Coordinates are rounded to two decimal places. Failures and
+// empty responses are not cached. It is safe for concurrent use.
 type CachedRepository struct {
 	next    usecase.OpenWeatherMapRepositoryIF
 	mu      sync.Mutex
@@ -31,7 +34,7 @@ type CachedRepository struct {
 	now     func() time.Time
 }
 
-// NewCachedRepository キャッシュ付きリポジトリを作成する
+// NewCachedRepository creates a cache wrapper around the supplied repository.
 func NewCachedRepository(next usecase.OpenWeatherMapRepositoryIF) *CachedRepository {
 	return &CachedRepository{next: next, entries: make(map[cacheKey]cacheEntry), now: time.Now}
 }
@@ -80,7 +83,7 @@ func (r *CachedRepository) get(key cacheKey, fetch func() any, cacheable func(an
 	return value
 }
 
-// GetCurrentWeather 現在の天気を取得する
+// GetCurrentWeather returns the cached or newly fetched current conditions, or nil on failure.
 func (r *CachedRepository) GetCurrentWeather(lat, lon string) *domain.CurrentWeather {
 	lat, lon = roundedCoordinate(lat), roundedCoordinate(lon)
 	value := r.get(cacheKey{kind: "current", lat: lat, lon: lon}, func() any { return r.next.GetCurrentWeather(lat, lon) }, func(v any) bool { w, ok := v.(*domain.CurrentWeather); return ok && w != nil && len(w.Weather) > 0 })
@@ -88,10 +91,15 @@ func (r *CachedRepository) GetCurrentWeather(lat, lon string) *domain.CurrentWea
 	return w
 }
 
-// GetForecast 天気予報を取得する
+// GetForecast returns up to count entries of the cached or newly fetched forecast, or nil on
+// failure. It always fetches the full five days, so every count for a place shares one API call.
 func (r *CachedRepository) GetForecast(lat, lon string, count int) *domain.Forecast {
 	lat, lon = roundedCoordinate(lat), roundedCoordinate(lon)
-	value := r.get(cacheKey{kind: "forecast", lat: lat, lon: lon, count: count}, func() any { return r.next.GetForecast(lat, lon, count) }, func(v any) bool { f, ok := v.(*domain.Forecast); return ok && f != nil && len(f.List) > 0 })
+	value := r.get(cacheKey{kind: "forecast", lat: lat, lon: lon}, func() any { return r.next.GetForecast(lat, lon, maxForecastEntries) }, func(v any) bool { f, ok := v.(*domain.Forecast); return ok && f != nil && len(f.List) > 0 })
 	f, _ := value.(*domain.Forecast)
-	return f
+	if f == nil || count <= 0 || len(f.List) <= count {
+		return f
+	}
+	// 使い回す予報を変えないよう、必要な分だけの別の値を返す
+	return &domain.Forecast{City: f.City, List: f.List[:count:count]}
 }

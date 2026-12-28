@@ -1,3 +1,4 @@
+// Package controller handles HTTP and LINE requests and builds weather replies.
 package controller
 
 import (
@@ -7,19 +8,19 @@ import (
 	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
 )
 
-// WeatherController 天気情報取得コントローラ
+// WeatherController answers HTTP requests with the current weather in Tokyo.
 type WeatherController struct {
 	interactor usecase.WeatherInteractorIF
 }
 
-// NewWeatherController コンストラクタ
+// NewWeatherController creates a weather controller using the supplied interactor.
 func NewWeatherController(interactor usecase.WeatherInteractorIF) *WeatherController {
 	weatherController := new(WeatherController)
 	weatherController.interactor = interactor
 	return weatherController
 }
 
-// GetWeather 天気情報取得メソッド
+// GetWeather writes the current weather in Tokyo as plain text. It ignores the request.
 func (weatherController WeatherController) GetWeather(w http.ResponseWriter, r *http.Request) {
 	input := new(usecase.WeatherInput)
 	tokyo, _ := findPlace("東京")

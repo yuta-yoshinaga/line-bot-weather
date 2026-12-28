@@ -1,3 +1,4 @@
+// Package web wires the application and serves its HTTP endpoints.
 package web
 
 import (
@@ -9,7 +10,7 @@ import (
 	"github.com/yuta-yoshinaga/line-bot-weather/internal/usecase"
 )
 
-// FactoryMethod ファクトリーメソッド
+// FactoryMethod builds controllers. Those with the same API settings share one cached repository.
 type FactoryMethod struct {
 	mu sync.Mutex
 	// repositories は API 設定ごとに共有するキャッシュ付きリポジトリを保持する。
@@ -17,7 +18,7 @@ type FactoryMethod struct {
 }
 type repositoryConfig struct{ appid, url string }
 
-// NewFactoryMethod コンストラクタ
+// NewFactoryMethod creates a factory with an empty repository cache.
 func NewFactoryMethod() *FactoryMethod {
 	return &FactoryMethod{
 		repositories: make(map[repositoryConfig]usecase.OpenWeatherMapRepositoryIF),
@@ -36,12 +37,12 @@ func (f *FactoryMethod) repository(appid, url string) usecase.OpenWeatherMapRepo
 	return repo
 }
 
-// GetWeatherController 天気情報取得メソッド
+// GetWeatherController builds an HTTP weather controller for the supplied API settings.
 func (f *FactoryMethod) GetWeatherController(appid string, url string) controller.WeatherControllerIF {
 	return controller.NewWeatherController(usecase.NewWeatherInteractor(f.repository(appid, url), presenter.NewWeatherPresenter()))
 }
 
-// GetWeatherLineController 天気情報取得メソッド
+// GetWeatherLineController builds a LINE controller for the supplied API and channel credentials.
 func (f *FactoryMethod) GetWeatherLineController(appid string, url string, channelSecret string, channelToken string) controller.WeatherLineControllerIF {
 	return controller.NewWeatherLineController(usecase.NewWeatherInteractor(f.repository(appid, url), presenter.NewWeatherPresenter()), channelSecret, channelToken)
 }

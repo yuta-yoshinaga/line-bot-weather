@@ -1,3 +1,4 @@
+// Package presenter formats weather data as text and structured card output.
 package presenter
 
 import (
@@ -13,22 +14,22 @@ import (
 
 const weatherUnavailableText = "天気を取得できませんでした。時間をおいてお試しください。"
 
-// WeatherPresenter 天気情報取得プレゼンター
+// WeatherPresenter formats weather output for user-facing replies.
 type WeatherPresenter struct {
 }
 
-// NewWeatherPresenter コンストラクタ
+// NewWeatherPresenter creates a presenter with no external dependencies.
 func NewWeatherPresenter() *WeatherPresenter {
 	weatherPresenter := new(WeatherPresenter)
 	return weatherPresenter
 }
 
-// GetWeatherText 天気予報テキスト取得
+// GetWeatherText formats the supplied output as a plain-text reply.
 func (weatherPresenter WeatherPresenter) GetWeatherText(output *usecasepresenter.WeatherOutput) string {
 	return weatherPresenter.GetWeatherReport(output).Text
 }
 
-// GetWeatherReport 天気予報の返信文とカード用データを作成する。
+// GetWeatherReport formats the reply text and optional card data for the supplied weather output.
 func (weatherPresenter WeatherPresenter) GetWeatherReport(output *usecasepresenter.WeatherOutput) *usecasepresenter.WeatherReport {
 	text := weatherPresenter.weatherText(output)
 	report := &usecasepresenter.WeatherReport{Text: text}
@@ -47,7 +48,12 @@ func (weatherPresenter WeatherPresenter) weatherText(output *usecasepresenter.We
 		if output.Forecast == nil || len(output.Forecast.List) == 0 {
 			return weatherUnavailableText
 		}
-		return weatherPresenter.dayText(output)
+		text := weatherPresenter.dayText(output)
+		location := outputLocation(output.Location)
+		if note := precipitationNote(output.Forecast.List, location, nil, false); note != "" {
+			text += "\n" + note
+		}
+		return text
 	}
 	if err := weatherPresenter.validate(output); err != nil {
 		return weatherUnavailableText
@@ -60,11 +66,15 @@ func (weatherPresenter WeatherPresenter) weatherText(output *usecasepresenter.We
 		return currentText
 	}
 	// 予報は次の3時間から始まるので、今の気温も範囲に含める
-	maxTemp, minTemp, maxPop, _ := forecastValues(output.Forecast.List, nil)
+	location := hourlyLocation(output.Forecast, output.Location)
+	maxTemp, minTemp, maxPop, _ := forecastValues(output.Forecast.List, location)
 	maxTemp, minTemp = max(maxTemp, output.Weather.Main.Temp), min(minTemp, output.Weather.Main.Temp)
 	result := currentText + "\n" + forecastSummary("これから24時間の", maxTemp, minTemp, maxPop)
 	if output.Umbrella != usecasepresenter.UmbrellaNone {
 		result = umbrellaText(output.Umbrella) + "\n" + result
+	}
+	if note := precipitationNote(output.Forecast.List, location, output.Weather, true); note != "" {
+		result += "\n" + note
 	}
 	return result
 }
@@ -139,6 +149,8 @@ func (weatherPresenter WeatherPresenter) weatherCard(output *usecasepresenter.We
 			card.Kind = weatherKind(daytime.Weather[0])
 		}
 		card.Forecast = []usecasepresenter.CardItem{{Label: "最高", Value: formatTemp(maxTemp) + "°"}, {Label: "最低", Value: formatTemp(minTemp) + "°"}, {Label: "降水確率", Value: strconv.Itoa(roundedPop(maxPop)) + "%"}}
+		card.Hours = hourlyForecasts(output.Forecast.List, location, false)
+		card.Note = precipitationNote(output.Forecast.List, location, nil, false)
 		return card
 	}
 	if err := weatherPresenter.validate(output); err != nil {
@@ -154,6 +166,9 @@ func (weatherPresenter WeatherPresenter) weatherCard(output *usecasepresenter.We
 		maxTemp, minTemp = max(maxTemp, output.Weather.Main.Temp), min(minTemp, output.Weather.Main.Temp)
 		card.ForecastTitle = "これから24時間"
 		card.Forecast = []usecasepresenter.CardItem{{Label: "最高", Value: formatTemp(maxTemp) + "°"}, {Label: "最低", Value: formatTemp(minTemp) + "°"}, {Label: "降水確率", Value: strconv.Itoa(roundedPop(maxPop)) + "%"}}
+		location = hourlyLocation(output.Forecast, output.Location)
+		card.Hours = hourlyForecasts(output.Forecast.List, location, true)
+		card.Note = precipitationNote(output.Forecast.List, location, output.Weather, true)
 	}
 	return card
 }

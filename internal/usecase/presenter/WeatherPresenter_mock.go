@@ -4,23 +4,23 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// WeatherPresenterMock WeatherPresenterクラスのモック
+// WeatherPresenterMock is a mock implementation of WeatherPresenterIF.
 type WeatherPresenterMock struct {
 	mock.Mock
 }
 
-// NewWeatherPresenterMock コンストラクタ
+// NewWeatherPresenterMock creates a presenter mock for use in tests.
 func NewWeatherPresenterMock() *WeatherPresenterMock {
 	weatherPresenterMock := new(WeatherPresenterMock)
 	return weatherPresenterMock
 }
 
-// GetWeatherText 天気予報テキスト取得
+// GetWeatherText returns the configured plain-text reply.
 func (mock *WeatherPresenterMock) GetWeatherText(output *WeatherOutput) string {
 	return mock.Called(output).Get(0).(string)
 }
 
-// GetWeatherReport 天気予報レポート取得
+// GetWeatherReport returns the report configured in the mock expectation.
 func (mock *WeatherPresenterMock) GetWeatherReport(output *WeatherOutput) *WeatherReport {
 	return mock.Called(output).Get(0).(*WeatherReport)
 }

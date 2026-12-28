@@ -1,11 +1,11 @@
 package domain
 
-// Sys System
+// Sys contains system metadata including country code and sunrise and sunset times.
 type Sys struct {
-	Type    int     `json:"type"`    // Internal parameter
-	ID      int     `json:"id"`      // Internal parameter
-	Message float64 `json:"message"` // Internal parameter
-	Country string  `json:"country"` // Country code (GB, JP etc.)
-	Sunrise int     `json:"sunrise"` // Sunrise time, unix, UTC
-	Sunset  int     `json:"sunset"`  // Sunset time, unix, UTC
+	Type    int     `json:"type"`    // API system type identifier.
+	ID      int     `json:"id"`      // API system identifier.
+	Message float64 `json:"message"` // API system message value.
+	Country string  `json:"country"` // Two-letter country code.
+	Sunrise int     `json:"sunrise"` // Sunrise time as Unix seconds in UTC.
+	Sunset  int     `json:"sunset"`  // Sunset time as Unix seconds in UTC.
 }

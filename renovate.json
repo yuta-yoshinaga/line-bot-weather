@@ -1,0 +1,60 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommitTypeAll(chore)"],
+  "baseBranchPatterns": ["develop"],
+  "timezone": "Asia/Tokyo",
+  "schedule": ["* 0-8 * * 1"],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "platformAutomerge": false,
+  "postUpdateOptions": ["gomodTidy"],
+  "vulnerabilityAlerts": { "enabled": false },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "golangci-lint in the CLAUDE.md requirements table",
+      "managerFilePatterns": ["/^CLAUDE\\.md$/"],
+      "matchStrings": ["\\[golangci-lint\\]\\([^)]*\\) \\| (?<currentValue>v[0-9.]+) \\|"],
+      "depNameTemplate": "golangci/golangci-lint",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Go tools that a workflow installs or runs",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.yml$/"],
+      "matchStrings": ["go (?:install|run) (?<depName>golang\\.org/x/tools|go\\.abhg\\.dev/doc2go)(?:/\\S+)?@(?<currentValue>v[0-9.]+)"],
+      "datasourceTemplate": "go"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Small updates arrive as one PR and merge into develop once every check passes",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "non-major updates",
+      "groupSlug": "non-major",
+      "automerge": true
+    },
+    {
+      "description": "Follow Go releases; go.mod is the only place that names the version",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "A new Go line, such as 1.28, needs a person",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "description": "These run only on a production release, so no PR check tries them",
+      "matchDepNames": ["mathieudutour/github-tag-action", "ncipollo/release-action"],
+      "groupName": "release actions",
+      "groupSlug": "release-actions",
+      "automerge": false
+    }
+  ]
+}

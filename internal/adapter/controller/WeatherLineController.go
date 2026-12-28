@@ -26,18 +26,19 @@ const maxCallbackBodyBytes = 1 << 20
 const weatherLineUnsupportedDate = "お知らせできるのは、今日から4日後までの天気です。「明日」「明後日」「3日後」のように送ってください。"
 const weatherLineHTTPTimeout = 10 * time.Second
 
-// WeatherLineController LINE天気情報取得コントローラ
+// WeatherLineController validates LINE callbacks and sends weather replies asynchronously.
 type WeatherLineController struct {
 	WeatherController
-	ChannelSecret string
-	ChannelToken  string
+	ChannelSecret string // LINE channel secret used to validate callback signatures.
+	ChannelToken  string // LINE channel access token used to send replies.
 	clientOptions []messaging_api.MessagingApiAPIOption
 	replyTimeout  time.Duration
 	run           func(func()) // 応答後の処理の起動方法。試験では同期実行に差し替える
 	pending       *sync.WaitGroup
+	now           func() time.Time
 }
 
-// NewWeatherLineController コンストラクタ
+// NewWeatherLineController creates a LINE controller using the interactor and channel credentials.
 func NewWeatherLineController(interactor usecase.WeatherInteractorIF, ChannelSecret string, ChannelToken string) *WeatherLineController {
 	weatherController := new(WeatherLineController)
 	weatherController.interactor = interactor
@@ -46,10 +47,13 @@ func NewWeatherLineController(interactor usecase.WeatherInteractorIF, ChannelSec
 	weatherController.replyTimeout = weatherLineHTTPTimeout
 	weatherController.run = func(f func()) { go f() }
 	weatherController.pending = new(sync.WaitGroup)
+	weatherController.now = time.Now
 	return weatherController
 }
 
-// GetWeatherLine 天気情報取得メソッド
+// GetWeatherLine validates a callback and answers 200 before the replies are sent, because LINE
+// expects an answer within two seconds. It answers 400 to a bad signature, 413 to a body that is
+// too large, and 500 when the channel secret or token is empty.
 func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCallbackBodyBytes)
 	if weatherController.ChannelSecret == "" || weatherController.ChannelToken == "" {
@@ -87,7 +91,7 @@ func (weatherController WeatherLineController) GetWeatherLine(w http.ResponseWri
 	w.WriteHeader(http.StatusOK)
 }
 
-// Wait は、応答後に実行中のイベント処理が終わるまで待つ。
+// Wait blocks until the accepted events are processed. It returns the error of ctx if ctx ends first.
 func (weatherController WeatherLineController) Wait(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() { weatherController.pending.Wait(); close(done) }()
@@ -122,16 +126,13 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 			log.Print("LINE postback: unsupported data")
 			return
 		}
-		input, isPlace, valid := parseWeatherPostback(postbackEvent.Postback.Data)
+		inputs, isPlace, valid := parsePostback(postbackEvent.Postback.Data)
 		if !valid {
 			log.Print("LINE postback: unsupported data")
 			return
 		}
-		kind := weatherReplyKind(input, isPlace)
-		quickReply := weatherQuickReply(input, isPlace)
-		report := weatherController.interactor.GetWeatherReport(&input)
-		ok := weatherController.replyWeatherReport(bot, postbackEvent.ReplyToken, &input, isPlace, report, quickReply)
-		logReply(kind, ok, postbackEvent.DeliveryContext)
+		ok := weatherController.replyWeatherFor(bot, postbackEvent.ReplyToken, inputs, isPlace)
+		logReply(weatherReplyKind(inputs, isPlace), ok, postbackEvent.DeliveryContext)
 		return
 	}
 	fmt.Println("LINE event:", event.GetType())
@@ -164,27 +165,27 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		if isGroupSource(messageEvent.Source) && (!found || !hasGroupWeatherIntent(cleanText)) {
 			return
 		}
-		reply, shouldGetWeather, kind := weatherLineReply(cleanText, found, input)
-		var report *presenter.WeatherReport
-		if shouldGetWeather {
-			report = weatherController.interactor.GetWeatherReport(input)
-			if report != nil {
-				reply = report.Text
-			}
+		now := weatherController.now
+		if now == nil {
+			now = time.Now
 		}
-		var quickReply *messaging_api.QuickReply
-		if kind == "guidance" {
-			quickReply = guidanceQuickReply()
-		} else if shouldGetWeather {
-			quickReply = weatherQuickReply(*input, found)
-		} else if kind == "unsupported-date" && found {
-			quickReply = unsupportedDateQuickReply(*input, found)
+		reply, shouldGetWeather, kind := weatherLineReply(resolveCalendarDays(cleanText, now()), found, input)
+		inputs := []usecase.WeatherInput{*input}
+		if pair := findPlacePair(cleanText); found && pair != nil {
+			inputs = inputs[:0]
+			for _, p := range pair {
+				inputs = append(inputs, usecase.WeatherInput{Name: p.name, Lat: p.lat, Lon: p.lon, Day: input.Day, Umbrella: input.Umbrella, Week: input.Week})
+			}
+			kind = "pair-" + kind
 		}
 		var ok bool
-		if shouldGetWeather {
-			ok = weatherController.replyWeatherReport(bot, messageEvent.ReplyToken, input, found, report, quickReply)
-		} else {
-			ok = replyText(bot, messageEvent.ReplyToken, reply, quickReply)
+		switch {
+		case shouldGetWeather:
+			ok = weatherController.replyWeatherFor(bot, messageEvent.ReplyToken, inputs, found)
+		case found:
+			ok = replyText(bot, messageEvent.ReplyToken, reply, dayButtons(inputs, found, 0, 1, 2).withWeek(inputs, found).quickReply())
+		default:
+			ok = replyText(bot, messageEvent.ReplyToken, reply, guidanceQuickReply())
 		}
 		logReply(kind, ok, messageEvent.DeliveryContext)
 	case webhook.LocationMessageContent:
@@ -194,9 +195,7 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 		}
 		input.Lat = strconv.FormatFloat(message.Latitude, 'f', -1, 64)
 		input.Lon = strconv.FormatFloat(message.Longitude, 'f', -1, 64)
-		quickReply := locationQuickReply(input.Lat, input.Lon)
-		report := weatherController.interactor.GetWeatherReport(input)
-		ok := weatherController.replyWeatherReport(bot, messageEvent.ReplyToken, input, false, report, quickReply)
+		ok := weatherController.replyWeatherFor(bot, messageEvent.ReplyToken, []usecase.WeatherInput{*input}, false)
 		logReply("location", ok, messageEvent.DeliveryContext)
 	case webhook.StickerMessageContent:
 		if isGroupSource(messageEvent.Source) || messageEvent.ReplyToken == "00000000000000000000000000000000" {
@@ -207,14 +206,20 @@ func (weatherController WeatherLineController) processEvent(bot *messaging_api.M
 	}
 }
 
-func (weatherController WeatherLineController) replyWeatherReport(bot *messaging_api.MessagingApiAPI, token string, input *usecase.WeatherInput, isPlace bool, report *presenter.WeatherReport, quickReply *messaging_api.QuickReply) bool {
-	if input == nil {
-		return replyWeather(bot, token, report, quickReply)
+// replyWeatherFor は、inputs の場所ごとに天気を取得し、1 回の返信にまとめて送る。
+func (weatherController WeatherLineController) replyWeatherFor(bot *messaging_api.MessagingApiAPI, token string, inputs []usecase.WeatherInput, isPlace bool) bool {
+	reports := make([]*presenter.WeatherReport, 0, len(inputs))
+	missing := false
+	for i := range inputs {
+		report := weatherController.interactor.GetWeatherReport(&inputs[i])
+		missing = missing || report == nil || report.Card == nil
+		reports = append(reports, report)
 	}
-	if report == nil || report.Card == nil {
-		quickReply = addRetryQuickReply(quickReply, *input, isPlace)
+	quickReply := weatherQuickReply(inputs, isPlace)
+	if missing {
+		quickReply = addRetryQuickReply(quickReply, inputs, isPlace)
 	}
-	return replyWeather(bot, token, report, quickReply)
+	return replyReports(bot, token, reports, quickReply)
 }
 
 func isGroupSource(source webhook.SourceInterface) bool {
@@ -334,178 +339,82 @@ func weatherLineReply(message string, found bool, input *usecase.WeatherInput) (
 }
 
 // replyText は、テキストを返信する
-// 失敗したときのログには、LINE の応答本文を丸ごと残さず、状態コードとエラーの説明だけを残す
 func replyText(bot *messaging_api.MessagingApiAPI, replyToken string, text string, quickReply *messaging_api.QuickReply) bool {
-	res, _, err := bot.ReplyMessageWithHttpInfo(&messaging_api.ReplyMessageRequest{
-		ReplyToken: replyToken,
-		Messages:   []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: text, QuickReply: quickReply}},
-	})
-	if err == nil {
-		return true
+	return replyReports(bot, replyToken, []*presenter.WeatherReport{{Text: text}}, quickReply)
+}
+
+// replyReports は、天気をまとめて 1 回で返信する。LINE がカードを断ったら、1 度だけテキストで送り直す
+// 失敗したときのログには、LINE の応答本文を丸ごと残さず、状態コードとエラーの説明だけを残す
+func replyReports(bot *messaging_api.MessagingApiAPI, replyToken string, reports []*presenter.WeatherReport, quickReply *messaging_api.QuickReply) bool {
+	messages, hasCard := reportMessages(reports, true, quickReply)
+	status, detail, err := sendReply(bot, replyToken, messages)
+	if err != nil && status == http.StatusBadRequest && hasCard {
+		log.Printf("LINE card rejected: status 400: %s", detail)
+		messages, _ = reportMessages(reports, false, quickReply)
+		status, detail, err = sendReply(bot, replyToken, messages)
 	}
-	if res == nil {
+	switch {
+	case err == nil:
+		return true
+	case status == 0:
 		log.Print("LINE reply failed: ", err)
-		return false
+	default:
+		log.Printf("LINE reply failed: status %d: %s", status, detail)
+	}
+	return false
+}
+
+// reportMessages は、天気ごとにカードかテキストのメッセージを作る。LINE は最後のメッセージのボタンだけを表示する
+func reportMessages(reports []*presenter.WeatherReport, useCards bool, quickReply *messaging_api.QuickReply) (messages []messaging_api.MessageInterface, hasCard bool) {
+	for i, report := range reports {
+		var buttons *messaging_api.QuickReply
+		if i == len(reports)-1 {
+			buttons = quickReply
+		}
+		if report == nil {
+			report = &presenter.WeatherReport{}
+		}
+		if useCards && report.Card != nil {
+			card := weatherFlexMessage(report)
+			card.QuickReply = buttons
+			messages, hasCard = append(messages, card), true
+			continue
+		}
+		messages = append(messages, &messaging_api.TextMessage{Text: report.Text, QuickReply: buttons})
+	}
+	return messages, hasCard
+}
+
+// sendReply は返信を送る。LINE から応答があれば、その状態コードとエラーの説明も返す
+func sendReply(bot *messaging_api.MessagingApiAPI, replyToken string, messages []messaging_api.MessageInterface) (status int, detail string, err error) {
+	res, _, err := bot.ReplyMessageWithHttpInfo(&messaging_api.ReplyMessageRequest{ReplyToken: replyToken, Messages: messages})
+	if err == nil || res == nil {
+		return 0, "", err
 	}
 	var body struct {
 		Message string `json:"message"`
 	}
 	_ = json.NewDecoder(res.Body).Decode(&body)
-	log.Printf("LINE reply failed: status %d: %s", res.StatusCode, body.Message)
-	return false
+	return res.StatusCode, body.Message, err
 }
 
-func replyWeather(bot *messaging_api.MessagingApiAPI, replyToken string, report *presenter.WeatherReport, quickReply *messaging_api.QuickReply) bool {
-	if report == nil {
-		report = &presenter.WeatherReport{}
-	}
-	if report.Card == nil {
-		return replyText(bot, replyToken, report.Text, quickReply)
-	}
-	message := weatherFlexMessage(report)
-	message.QuickReply = quickReply
-	res, _, err := bot.ReplyMessageWithHttpInfo(&messaging_api.ReplyMessageRequest{ReplyToken: replyToken, Messages: []messaging_api.MessageInterface{message}})
-	if err == nil {
-		return true
-	}
-	if res == nil {
-		log.Print("LINE reply failed: ", err)
-		return false
-	}
-	var body struct {
-		Message string `json:"message"`
-	}
-	_ = json.NewDecoder(res.Body).Decode(&body)
-	if res.StatusCode == http.StatusBadRequest {
-		log.Printf("LINE card rejected: status 400: %s", body.Message)
-		return replyText(bot, replyToken, report.Text, quickReply)
-	}
-	log.Printf("LINE reply failed: status %d: %s", res.StatusCode, body.Message)
-	return false
-}
-
-func locationQuickReply(lat, lon string) *messaging_api.QuickReply {
-	input := usecase.WeatherInput{Lat: lat, Lon: lon, LocalDate: true}
-	return weatherQuickReply(input, false)
-}
-
-func weatherReplyKind(input usecase.WeatherInput, isPlace bool) string {
+// weatherReplyKind は、ログに残すボタンの種類を返す。場所の名前は含めない
+func weatherReplyKind(inputs []usecase.WeatherInput, isPlace bool) string {
 	prefix := "location-"
-	if isPlace {
+	if len(inputs) > 1 {
+		prefix = "pair-"
+	} else if isPlace {
 		prefix = "place-"
 	}
-	if input.Week {
+	input := inputs[0]
+	switch {
+	case input.Week:
 		return prefix + "week"
-	}
-	switch input.Day {
-	case 1:
-		return prefix + "tomorrow"
-	case 2:
-		return prefix + "day2"
-	case 3:
-		return prefix + "day3"
-	case 4:
-		return prefix + "day4"
-	default:
+	case input.Day == 0:
 		return prefix + "now"
-	}
-}
-
-func weatherQuickReply(input usecase.WeatherInput, isPlace bool) *messaging_api.QuickReply {
-	items := make([]messaging_api.QuickReplyItem, 0, 5)
-	button := func(label, display string, day int, umbrella bool) {
-		data := makeLocationPostback(input.Lat, input.Lon, day, umbrella)
-		if isPlace {
-			data = makePlacePostback(input.Name, day, umbrella)
-		}
-		items = append(items, messaging_api.QuickReplyItem{Type: "action", Action: &messaging_api.PostbackAction{Label: label, Data: data, DisplayText: display}})
-	}
-	if input.Week {
-		for _, day := range []int{0, 1, 2} {
-			label, display := dayButtonText(day)
-			button(label, display, day, false)
-		}
-		return &messaging_api.QuickReply{Items: items}
-	}
-	days := []int{}
-	if input.Day <= 2 {
-		for _, day := range []int{0, 1, 2} {
-			if day != input.Day {
-				days = append(days, day)
-			}
-		}
-	} else {
-		days = []int{0, 1, 2}
-	}
-	for _, day := range days {
-		label, display := dayButtonText(day)
-		button(label, display, day, false)
-	}
-	if !input.Umbrella {
-		display := "傘いる？"
-		if input.Day == 1 {
-			display = "明日、傘いる？"
-		} else if input.Day == 2 {
-			display = "明後日、傘いる？"
-		} else if input.Day >= 3 {
-			display = strconv.Itoa(input.Day) + "日後、傘いる？"
-		}
-		button("傘いる？", display, input.Day, true)
-	}
-	data := makeLocationWeekPostback(input.Lat, input.Lon)
-	if isPlace {
-		data = makePlaceWeekPostback(input.Name)
-	}
-	items = append(items, messaging_api.QuickReplyItem{Type: "action", Action: &messaging_api.PostbackAction{Label: "5日間", Data: data, DisplayText: "5日間の天気"}})
-	return &messaging_api.QuickReply{Items: items}
-}
-
-func dayButtonText(day int) (string, string) {
-	switch day {
-	case 0:
-		return "今日", "今日の天気"
-	case 1:
-		return "明日", "明日の天気"
-	case 2:
-		return "明後日", "明後日の天気"
+	case input.Day == 1:
+		return prefix + "tomorrow"
 	default:
-		label := strconv.Itoa(day) + "日後"
-		return label, label + "の天気"
+		return prefix + "day" + strconv.Itoa(input.Day)
 	}
-}
-
-func unsupportedDateQuickReply(input usecase.WeatherInput, isPlace bool) *messaging_api.QuickReply {
-	items := make([]messaging_api.QuickReplyItem, 0, 4)
-	for day := 0; day <= 2; day++ {
-		label, display := dayButtonText(day)
-		data := makeLocationPostback(input.Lat, input.Lon, day, false)
-		if isPlace {
-			data = makePlacePostback(input.Name, day, false)
-		}
-		items = append(items, messaging_api.QuickReplyItem{Type: "action", Action: &messaging_api.PostbackAction{Label: label, Data: data, DisplayText: display}})
-	}
-	data := makeLocationWeekPostback(input.Lat, input.Lon)
-	if isPlace {
-		data = makePlaceWeekPostback(input.Name)
-	}
-	items = append(items, messaging_api.QuickReplyItem{Type: "action", Action: &messaging_api.PostbackAction{Label: "5日間", Data: data, DisplayText: "5日間の天気"}})
-	return &messaging_api.QuickReply{Items: items}
-}
-
-func addRetryQuickReply(quickReply *messaging_api.QuickReply, input usecase.WeatherInput, isPlace bool) *messaging_api.QuickReply {
-	data := makeLocationPostback(input.Lat, input.Lon, input.Day, input.Umbrella)
-	if input.Week {
-		data = makeLocationWeekPostback(input.Lat, input.Lon)
-	}
-	if isPlace {
-		data = makePlacePostback(input.Name, input.Day, input.Umbrella)
-		if input.Week {
-			data = makePlaceWeekPostback(input.Name)
-		}
-	}
-	items := []messaging_api.QuickReplyItem{{Type: "action", Action: &messaging_api.PostbackAction{Label: "もう一度", Data: data, DisplayText: "もう一度"}}}
-	if quickReply != nil {
-		items = append(items, quickReply.Items...)
-	}
-	return &messaging_api.QuickReply{Items: items}
 }
