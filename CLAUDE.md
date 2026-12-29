@@ -32,6 +32,7 @@ golangci-lint run ./...
 
 # Hook self-tests
 for t in .claude/hooks/*.test.sh .agents/hooks/*.test.sh; do bash "$t" || echo "FAIL $t"; done
+scripts/shared-hooks.sh check    # Compare the shared hooks with go_trumpcards (needs the network)
 
 # Every local check at once, as `dele-receipt` runs it for delegated work
 .claude/receipt-check.sh
@@ -84,13 +85,18 @@ Clean Architecture with strict inward dependency direction (never reverse it):
 
 | Hook | Behavior |
 |------|----------|
-| `commit-sanity` | Rejects empty commits, `git commit -a`/`--all` and path-limited commits, merge conflict markers, and staged Go files not formatted with `goimports` |
+| `commit-sanity` | Rejects empty commits, commits that bypass the index (`git commit -a`, `-p`, `--interactive`, or a path), and merge conflict markers |
+| `go-format-guard` | Rejects staged Go files not formatted with `goimports` |
+| `bulk-add-guard` | Rejects `git add -A`, `git add .` and `git add -u` without a path; name the files instead |
 | `go-commit-gate` | Runs `golangci-lint` and `go test` against a temporary checkout of staged content when Go files are staged |
 | `git-restore-guard` | Rejects `checkout` / `restore` commands that discard uncommitted changes |
+| `worktree-branch-guard` | Rejects moving a branch that another worktree has checked out |
 | `proc-kill-guard` | Rejects self-killing process-pattern commands such as `pkill -f` |
 | `unquoted-heredoc-backtick-guard` | Rejects backticks inside unquoted heredoc bodies |
 
-Always run `git commit` standalone — **never** chain it with `git add` using `&&`. The empty-index, conflict-marker, format, lint, and test checks run only for commands starting with `git commit`, and they read the index before execution. `git -C <worktree> commit` receives the same checks; write the path literally instead of using a variable.
+Always run `git commit` standalone — **never** chain it with `git add` using `&&`. The format, lint, and test checks run only for commands starting with `git commit`, and every check reads the index before execution. `git -C <worktree> commit` receives the same checks; write the path literally instead of using a variable.
+
+The files listed in `.claude/hooks/shared-hooks.manifest` are copies from [go_trumpcards](https://github.com/yuta-yoshinaga/go_trumpcards). Fix them there, not here. `scripts/shared-hooks.conf` names the commit. To move to another commit on its `develop` branch, run `scripts/shared-hooks.sh sync <40-digit SHA>` and read the diff. The CI job Hook Tests fails when a copy differs. Put checks that only this repository needs in a separate hook.
 
 ## Git
 

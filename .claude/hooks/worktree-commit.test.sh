@@ -81,13 +81,15 @@ run commit-sanity pass '' 'relative path' 'git -C ../tree commit -m x'
 run commit-sanity block 'nothing is staged' 'plain commit still reads the session repository' 'git commit -m x'
 run commit-sanity block 'nothing is staged' 'quoted path with a space' "git -C \"$TMP/with space\" commit -m x"
 run commit-sanity block 'nothing is staged' 'single-quoted path' "git -C '$TMP/with space' commit -m x"
-run commit-sanity block 'literal path' 'a variable cannot be checked' 'git -C $WT commit -m x'
-run commit-sanity block 'literal path' 'a quoted variable cannot be checked' 'git -C "$WT/tree" commit -m x'
-run commit-sanity block 'literal path' 'a tilde cannot be checked' 'git -C ~/tree commit -m x'
+run go-format-guard block 'literal path' 'a variable cannot be checked' 'git -C $WT commit -m x'
+run go-format-guard block 'literal path' 'a quoted variable cannot be checked' 'git -C "$WT/tree" commit -m x'
+run go-format-guard block 'literal path' 'a tilde cannot be checked' 'git -C ~/tree commit -m x'
 if [ -e "$TMP/pwned" ]; then echo '  FAIL  setup'; fail=1; fi
-run commit-sanity block 'literal path' 'a command substitution is refused' "git -C \$(touch $TMP/pwned) commit -m x"
+run go-format-guard block 'literal path' 'a command substitution is refused' "git -C \$(touch $TMP/pwned) commit -m x"
 if [ -e "$TMP/pwned" ]; then echo '  FAIL  the hook ran a command from the path'; fail=1; else echo '  ok    and it is never run'; fi
 
+run go-format-guard pass '' 'good staged Go file' "git -C $TMP/tree commit -m x"
+run go-format-guard pass '' 'an unrelated repository is left alone' "git -C $TMP/other commit -m x"
 run go-commit-gate pass '' 'good staged Go file' "git -C $TMP/tree commit -m x"
 calls 'lint and tests ran on the staged worktree content' 'lint tree,test tree'
 GO_RC=1 run go-commit-gate block 'test diagnosis' 'failing test' "git -C $TMP/tree/sub commit -m x"
@@ -100,7 +102,7 @@ calls 'and nothing ran for commit-graph' ''
 
 printf 'package a // UNFORMATTED\n' > "$TMP/tree/a.go"
 git -C "$TMP/tree" add a.go
-run commit-sanity block 'a.go' 'unformatted staged file' "git -C $TMP/tree commit -m x"
+run go-format-guard block 'a.go' 'unformatted staged file' "git -C $TMP/tree commit -m x"
 printf 'package a\n<<<<<<< HEAD\n' > "$TMP/tree/a.go"
 git -C "$TMP/tree" add a.go
 run commit-sanity block 'conflict markers' 'staged conflict marker' "git -C $TMP/tree commit -m x"
