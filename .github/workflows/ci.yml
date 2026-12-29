@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# Only a pull request cancels its older runs. Render deploys a commit after its checks pass, so a
+# cancelled run on develop could leave a server change undeployed (see Render in CLAUDE.md).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test-hooks:

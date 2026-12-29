@@ -12,6 +12,12 @@ services:
     region: oregon
     branch: develop
     autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - go.mod
+        - go.sum
+        - cmd/server/**
+        - internal/**
     buildCommand: go build -tags netgo -ldflags '-s -w' -o app ./cmd/server
     startCommand: ./app
     healthCheckPath: /healthz
@@ -34,6 +40,12 @@ services:
     region: oregon
     branch: master
     autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - go.mod
+        - go.sum
+        - cmd/server/**
+        - internal/**
     buildCommand: go build -tags netgo -ldflags '-s -w' -o app ./cmd/server
     startCommand: ./app
     healthCheckPath: /healthz
