@@ -167,6 +167,28 @@ func TestOpenWeatherMapRepository_GetCurrentWeather_Timeout(t *testing.T) {
 	server.Close()
 }
 
+func TestOpenWeatherMapRepository_ConnectionClosedWhileReading(t *testing.T) {
+	// The JSON is complete, but fewer bytes arrive than Content-Length promises.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = fmt.Fprint(w, `{"name":"Tokyo","list":[]}`)
+	}))
+	defer server.Close()
+	repository := NewOpenWeatherMapRepository(server.URL+"/weather", "test-key")
+
+	for name, call := range map[string]func(t *testing.T){
+		"current weather": func(t *testing.T) { assert.Nil(t, repository.GetCurrentWeather("35.68", "139.69")) },
+		"forecast":        func(t *testing.T) { assert.Nil(t, repository.GetForecast("35.68", "139.69", 8)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			output := captureStdout(t, func() { call(t) })
+			assert.Contains(t, output, "HTTP read error: unexpected EOF")
+			assert.NotContains(t, output, "JSON Unmarshal error")
+			assert.NotContains(t, output, "test-key")
+		})
+	}
+}
+
 func TestNewOpenWeatherMapRepository_ClientTimeout(t *testing.T) {
 	repository := NewOpenWeatherMapRepository("", "")
 	require.NotNil(t, repository.client)

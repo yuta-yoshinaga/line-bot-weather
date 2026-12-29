@@ -44,9 +44,12 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetCurrentWeather(lat, 
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
-	byteArray, _ := io.ReadAll(resp.Body)
-	jsonBytes := ([]byte)(byteArray)
-	if err := json.Unmarshal(jsonBytes, currentWeather); err != nil {
+	byteArray, err := io.ReadAll(resp.Body)
+	if err != nil {
+		fmt.Println("HTTP read error:", withoutURL(err))
+		return nil
+	}
+	if err := json.Unmarshal(byteArray, currentWeather); err != nil {
 		fmt.Println("JSON Unmarshal error:", err)
 		return nil
 	}
@@ -77,6 +80,7 @@ func (openWeatherMapRepository OpenWeatherMapRepository) GetForecast(lat, lon st
 	}
 	byteArray, err := io.ReadAll(resp.Body)
 	if err != nil {
+		fmt.Println("HTTP read error:", withoutURL(err))
 		return nil
 	}
 	if err := json.Unmarshal(byteArray, forecast); err != nil {
