@@ -143,4 +143,11 @@ out=$(printf '%s' 'git commit -m x' | jq -Rs '{tool_input:{command:.}}' | env PA
 printf '%s' "$out" | jq -e '.hookSpecificOutput.permissionDecision == "deny" and (.hookSpecificOutput.permissionDecisionReason | contains("unavailable: go."))' >/dev/null \
   && echo 'ok missing go denies' || { echo 'FAIL missing go was not denied'; fail=1; }
 
+# A list longer than a pipe holds, with a match in its first line: grep -q would leave before git ends.
+git read-tree --empty
+mkdir long
+(cd long && printf 'a%0100d.go\n' $(seq 3000) | xargs touch)
+git add long
+LINT_RC=1 GO_RC=1 run 'a long list of staged files does not hide Go files' 'git commit -m x' block 1 1
+
 exit "$fail"
