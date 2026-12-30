@@ -19,7 +19,9 @@ fi
 if [ "$target_status" -ne 0 ]; then echo '{}'; exit 0; fi
 cd "$COMMIT_TARGET" || { echo '{}'; exit 0; }
 
-if ! git diff --cached --name-only | grep -qE '(^|/)([^/]+\.go|go\.mod|go\.sum|\.golangci\.yml)$'; then
+# No pipe into grep -q: it leaves at the first match, and pipefail turns the broken pipe of git into "no match".
+staged=$(git diff --cached --name-only)
+if ! grep -qE '(^|/)([^/]+\.go|go\.mod|go\.sum|\.golangci\.yml)$' <<<"$staged"; then
   echo '{}'
   exit 0
 fi
