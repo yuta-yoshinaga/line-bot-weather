@@ -1,5 +1,7 @@
-import { normalizeDayEnglish, removeNonDatePhrases, stripURLs } from "./days";
+import { asuPattern, normalizeDayEnglish, removeNonDatePhrases, stripURLs } from "./days";
 import { trimLeft, trimRight } from "./goStrings";
+import { findPlaceWithReadings } from "./placeReadings";
+import { findPlace } from "./placeSearch";
 
 const umbrellaReadingPattern = /かさ(?:は|が)?(?:いる|要る|いります|必要|ひつよう)/u;
 const umbrellaEnglishPattern = /\b(?:umbrella|kasa)\b/u;
@@ -55,4 +57,17 @@ export function asksUmbrella(message: string): boolean {
 export function lastRune(text: string): string {
   const runes = Array.from(text);
   return runes[runes.length - 1] ?? "";
+}
+
+const groupIntentPattern =
+  /天気|てんき|傘|予報|よほう|気温|雨|雪|晴れ|降水|今日|きょう(?:[のはも、 \n]|$)|本日|明日|あした|明後日|あさって|日後|日先(?:[^に方生輩着発勝]|$)|\b(?:weather|forecast|umbrella|rain|tenki|today|tomorrow)\b/u;
+const kanaGroupIntentPattern = /天気|てんき|傘|\b(?:weather|forecast|tenki|umbrella|kasa)\b/u;
+
+export function hasGroupWeatherIntent(message: string): boolean {
+  message = stripURLs(message);
+  if (findPlaceWithReadings(message) === undefined) return false;
+  const intentText = normalizeDayEnglish(removeNonDatePhrases(message));
+  if (findPlace(message) !== undefined)
+    return groupIntentPattern.test(intentText) || asuPattern.test(intentText);
+  return kanaGroupIntentPattern.test(intentText);
 }

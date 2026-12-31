@@ -1,9 +1,14 @@
 import { newReplacer, trimLeft } from "./goStrings";
 
-const daysAfterPattern = /([0-9０-９一二三四五六七八九十百千]+)[ \u3000]*日[ \u3000]*(?:後|先)/u;
-const daysAfterAllPattern = /([0-9０-９一二三四五六七八九十百千]+)[ \u3000]*日[ \u3000]*(?:後|先)/gu;
-export const unsupportedDayPattern = /[0-9０-９一二三四五六七八九十百千]+[ \u3000]*日/u;
-export const unsupportedDayAllPattern = /[0-9０-９一二三四五六七八九十百千]+[ \u3000]*日/gu;
+// 数字の並びの途中から探し直すと長い文で遅くなるので、(?<!数字) で並びの先頭だけから探す。結果は変わらない
+const daysAfterPattern =
+  /(?<![0-9０-９一二三四五六七八九十百千])([0-9０-９一二三四五六七八九十百千]+)[ \u3000]*日[ \u3000]*(?:後|先)/u;
+const daysAfterAllPattern =
+  /(?<![0-9０-９一二三四五六七八九十百千])([0-9０-９一二三四五六七八九十百千]+)[ \u3000]*日[ \u3000]*(?:後|先)/gu;
+export const unsupportedDayPattern =
+  /(?<![0-9０-９一二三四五六七八九十百千])[0-9０-９一二三四五六七八九十百千]+[ \u3000]*日/u;
+export const unsupportedDayAllPattern =
+  /(?<![0-9０-９一二三四五六七八九十百千])[0-9０-９一二三四五六七八九十百千]+[ \u3000]*日/gu;
 const dayContinuationPattern = /^(?:後|先|間|市|町)/u;
 // 「あすか」のような語を明日と読まないよう、前後の文字を見る
 export const asuPattern = /あす(?:[のはも傘雨晴天、。？?! \u3000]|$)|(?:^|[、。 \u3000])あす(?:[^かた]|$)/u;
@@ -28,9 +33,9 @@ const nonDateNames = newReplacer(
 const dayUmbrellaPattern = /([明今後本昨土平休祝毎曜0-9０-９一二三四五六七八九十])日傘/u;
 const dayUmbrellaAllPattern = new RegExp(dayUmbrellaPattern.source, "gu");
 const unsupportedMonthDayPattern =
-  /[0-9０-９一二三四五六七八九十百千]+月[ \u3000]*[0-9０-９一二三四五六七八九十百千]+日/u;
+  /(?<![0-9０-９一二三四五六七八九十百千])[0-9０-９一二三四五六七八九十百千]+月[ \u3000]*[0-9０-９一二三四五六七八九十百千]+日/u;
 const unsupportedSlashDatePattern =
-  /[0-9０-９一二三四五六七八九十百千]+\/[0-9０-９一二三四五六七八九十百千]+/u;
+  /(?<![0-9０-９一二三四五六七八九十百千])[0-9０-９一二三四五六七八九十百千]+\/[0-9０-９一二三四五六七八九十百千]+/u;
 const japaneseDayWords = [
   "明々後日",
   "明明後日",
@@ -62,7 +67,7 @@ const japaneseDayWords = [
 ];
 const japaneseDayWordPattern = new RegExp(`(?:${japaneseDayWordAlternation()})`, "u");
 export const sharedDayWordsPattern = new RegExp(
-  `(?:${japaneseDayWordPattern.source}|[0-9０-９一二三四五六七八九十百千]+[ \u3000]*日(?:後|先))`,
+  `(?:${japaneseDayWordPattern.source}|(?<![0-9０-９一二三四五六七八九十百千])[0-9０-９一二三四五六七八九十百千]+[ \u3000]*日(?:後|先))`,
   "u",
 );
 const englishDayPattern = /\b(?:day +after +tomorrow|asatte|tomorrow|ashita|today|kyou)\b/u;
@@ -82,6 +87,7 @@ export function stripURLs(text: string): string {
   return text.replace(urlPattern, " ");
 }
 
+// findDay は受信文から予報日を読み取る。明日香村は日付として扱わない。
 export function findDay(text: string): { day: number; supported: boolean } {
   text = normalizeDayEnglish(stripURLs(normalizeKyotoDay(text)));
   const intentText = removeNonDatePhrases(text);
@@ -125,6 +131,7 @@ export function findDay(text: string): { day: number; supported: boolean } {
   return { day: 0, supported: true };
 }
 
+// validDaysAfterMatch は「3日後」「3日先」を返す。「15日先方と」「1日先に着く」のような別の言葉は除く。
 export function validDaysAfterMatch(text: string): [string, string] | null {
   for (const match of text.matchAll(daysAfterAllPattern)) {
     const matched = match[0];
@@ -149,6 +156,8 @@ export function firstJapaneseDayIndex(text: string): number {
   return first;
 }
 
+// removeNonDatePhrases は、日付や傘と読み違える「明日香」と「日傘」を消す。
+// 「千日前」「きょうと」のような地名や「一日中」も消す。「明日香川」は明日の香川、「明日傘」は明日の傘と読む。
 export function removeNonDatePhrases(text: string): string {
   text = normalizeKyotoDay(text);
   text = nonDateNames(text);
@@ -158,6 +167,7 @@ export function removeNonDatePhrases(text: string): string {
   return text.replaceAll("日傘", "");
 }
 
+// normalizeKyotoDay は「きょうと明日」のように日の語が続く「きょうと」を、京都ではなく今日と読めるようにする。
 export function normalizeKyotoDay(text: string): string {
   let result = "";
   for (;;) {
@@ -174,8 +184,10 @@ export function normalizeKyotoDay(text: string): string {
   return result;
 }
 
+// normalizeDayEnglish は、英語の日や天気の語を読めるよう、全角の英数字と記号を半角の小文字にそろえる。
+const dayEnglishReplacer = newReplacer("ō", "o", "ū", "u", "Ō", "o", "Ū", "u", "　", " ");
 export function normalizeDayEnglish(text: string): string {
-  text = newReplacer("ō", "o", "ū", "u", "Ō", "o", "Ū", "u", "　", " ")(text);
+  text = dayEnglishReplacer(text);
   let result = "";
   for (const rune of text) {
     const code = rune.codePointAt(0) ?? 0;
@@ -185,6 +197,7 @@ export function normalizeDayEnglish(text: string): string {
   return result;
 }
 
+// containsUnsupportedDay は「30日」のような日付があるかを返す。「四日市」「十日町」のような地名は数えない。
 export function containsUnsupportedDay(text: string): boolean {
   for (const match of text.matchAll(unsupportedDayAllPattern)) {
     const end = (match.index ?? 0) + match[0].length;
@@ -194,6 +207,28 @@ export function containsUnsupportedDay(text: string): boolean {
   return false;
 }
 
+const dayNumberReplacer = newReplacer(
+  "０",
+  "0",
+  "１",
+  "1",
+  "２",
+  "2",
+  "３",
+  "3",
+  "４",
+  "4",
+  "５",
+  "5",
+  "６",
+  "6",
+  "７",
+  "7",
+  "８",
+  "8",
+  "９",
+  "9",
+);
 export function parseDayNumber(value: string): [number, boolean] {
   if (/[一二三四五六七八九十百千]/u.test(value)) {
     if (/[百千]/u.test(value)) return [100, true];
@@ -205,28 +240,7 @@ export function parseDayNumber(value: string): [number, boolean] {
     if (Array.from(value).length === 1) return [kanjiDigit(Array.from(value)[0] ?? ""), true];
     return [0, false];
   }
-  value = newReplacer(
-    "０",
-    "0",
-    "１",
-    "1",
-    "２",
-    "2",
-    "３",
-    "3",
-    "４",
-    "4",
-    "５",
-    "5",
-    "６",
-    "6",
-    "７",
-    "7",
-    "８",
-    "8",
-    "９",
-    "9",
-  )(value);
+  value = dayNumberReplacer(value);
   return [/^[+-]?[0-9]+$/u.test(value) ? Number(value) : 0, /^[+-]?[0-9]+$/u.test(value)];
 }
 

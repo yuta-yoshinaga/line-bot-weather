@@ -7,6 +7,7 @@ import {
 } from "./days";
 import { trimLeft, trimRight } from "./goStrings";
 
+// lastForecastDay は、予報で答えられる最後の日 (今日から数えた日数)。
 const lastForecastDay = 4;
 const relativeDayPattern =
   /今日|きょう|本日|明日|あした|明後日|あさって|昨日|おととい|\b(?:today|kyou|tomorrow|ashita|asatte|yesterday)\b/u;
@@ -49,6 +50,8 @@ const weekdayIndex = new Map<string, number>([
   ["sun", 6],
 ]);
 
+// resolveCalendarDays は、曜日・日付・行事の語を、findDay と weekIntent が読める「3日後」「5日間の天気」などに書き換える。
+// 当てはまる語がなければ、文をそのまま返す。
 export function resolveCalendarDays(text: string, now: Date): string {
   const message = removeNonDatePhrases(normalizeDayEnglish(text));
   if (
@@ -67,6 +70,7 @@ export function resolveCalendarDays(text: string, now: Date): string {
   return text;
 }
 
+// relativeDayWord は、今日からの日数を、findDay が読める語にする。予報の範囲の外は「5日後」にまとめる。
 export function relativeDayWord(day: number): string {
   if (day < 0 || day > lastForecastDay) return `${lastForecastDay + 1}日後`;
   if (day === 0) return "今日";
@@ -74,6 +78,7 @@ export function relativeDayWord(day: number): string {
   return `${day}日後`;
 }
 
+// findCalendarDate は「12/30」「12月30日」「30日」を探す。ありえない日付は読まない。
 export function findCalendarDate(message: string, today: Date): [number, number, string] {
   for (const pattern of [slashDatePattern, monthDayPattern]) {
     const loc = pattern.exec(message);
@@ -105,6 +110,7 @@ export function findCalendarDate(message: string, today: Date): [number, number,
 }
 
 const dayContinuationPattern = /^(?:後|先|間|市|町)/u;
+// endOfDate は、日付のすぐ後の「（水）」や「水曜日」も日付に含める。
 function endOfDate(message: string, end: number): number {
   return end + (dateWeekdayPattern.exec(message.slice(end))?.[0].length ?? 0);
 }
@@ -117,6 +123,7 @@ export function findCalendarEvent(message: string, today: Date): [number, number
   return [loc.index, loc.index + loc[0].length, relativeDayWord(daysBetween(today, date))];
 }
 
+// findCalendarWeekday は曜日を探す。週は月曜から始まり、「今週」「来週」がなければ、今日を含めて次に来る曜日とする。
 export function findCalendarWeekday(message: string, today: Date): [number, number, string] {
   const loc = weekdayPattern.exec(message) ?? englishWeekday.exec(message);
   if (loc === null) return [0, 0, ""];
@@ -127,6 +134,7 @@ export function findCalendarWeekday(message: string, today: Date): [number, numb
   return [loc.index, loc.index + loc[0].length, relativeDayWord(day)];
 }
 
+// findCalendarPeriod は、週末や年末年始を探す。その中の日が予報の範囲に入るときは、5 日間の天気にする。
 export function findCalendarPeriod(message: string, today: Date): [number, number, string] {
   const periods: { pattern: RegExp; contains: (date: Date) => boolean }[] = [
     { pattern: weekendPattern, contains: (date) => date.getUTCDay() === 6 || date.getUTCDay() === 0 },
@@ -151,6 +159,7 @@ export function isNewYear(date: Date): boolean {
   return date.getUTCMonth() === 0 && date.getUTCDate() <= 3;
 }
 
+// nextDate は、年がないとき (0) は今日以降で最も近いその日を返す。
 export function nextDate(today: Date, year: number, month: number, day: number): [Date, boolean] {
   if (year !== 0) return validDate(year, month, day);
   const date = validDate(today.getUTCFullYear(), month, day);
@@ -159,6 +168,7 @@ export function nextDate(today: Date, year: number, month: number, day: number):
   return date;
 }
 
+// validDate は、2 月 30 日のように存在しない日付なら false を返す。
 export function validDate(year: number, month: number, day: number): [Date, boolean] {
   const date = dateUTC(year, month, day);
   return [
@@ -166,9 +176,11 @@ export function validDate(year: number, month: number, day: number): [Date, bool
     date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day,
   ];
 }
+// daysBetween は暦日の差を返す。日本には夏時間がないので、1 日は必ず 24 時間になる。
 export function daysBetween(from: Date, to: Date): number {
   return (to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000);
 }
+// calendarNumber は、日付の数字か「三十一」までの漢数字を読む。読めなければ 0 を返す。
 export function calendarNumber(value: string): number {
   const parsed = atoi(value);
   if (parsed !== null) return parsed;
