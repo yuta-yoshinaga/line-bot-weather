@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 都道府県名か主要都市名を含む文、または位置情報を送ると、その場所の天気予報を返す LINE チャットボットです。「明日の大阪」「大阪、傘いる？」のような聞き方にも対応します。地名はひらがな・カタカナ・ローマ字でも送れます。
-見様見真似で Go とクリーンアーキテクチャを使って実装しました。天気は [OpenWeatherMap](https://openweathermap.org/) から取得しています。
+TypeScript と Cloudflare Workers で動作し、天気は [OpenWeatherMap](https://openweathermap.org/) から取得します。
 
 ## 使い方
 
@@ -66,7 +66,7 @@ LINE のトークでメッセージを送ります。
 天気を取得できなかったときは、「天気を取得できませんでした。時間をおいてお試しください。」と返します。
 
 > [!NOTE]
-> Render の無料プランで動かしているため、しばらく使われていないとアプリが停止します。その直後の最初のメッセージには、返信が届くまで 1 分ほどかかります。数分待っても返信がなければ、もう一度送ってください。
+> 数分待っても返信がなければ、もう一度送ってください。
 
 ## 常設メニュー
 
@@ -85,7 +85,7 @@ bash richmenu/apply.sh remove   # 表示をやめる
 
 ### 必要なもの
 
-- [Go](https://go.dev/) 1.27 以降
+- Node.js 24 と npm
 - OpenWeatherMap の API キー
 - [LINE Developers](https://developers.line.biz/) の Messaging API チャネル（LINE から使う場合）
 
@@ -93,30 +93,28 @@ bash richmenu/apply.sh remove   # 表示をやめる
 
 ```sh
 git clone https://github.com/yuta-yoshinaga/line-bot-weather.git
-cd line-bot-weather
-cp .env.example .env   # 値を下の表のとおりに書き換える
-set -a; . ./.env; set +a
-PORT=8080 go run ./cmd/server
+cd line-bot-weather/worker
+npm ci
+cp .dev.vars.example .dev.vars  # APPID、CHANNEL_SECRET、CHANNEL_TOKEN を設定
+npm run dev
 ```
 
-アプリは `.env` を自動では読み込みません。上のように環境変数として読み込んでから起動してください。
-`APPID`、`WEATHER_URL`、`PORT` は必須です。LINE の `CHANNEL_SECRET` と `CHANNEL_TOKEN` が空でも天気 API は使えますが、LINE callback は利用できません。SIGINT または SIGTERM を受けると、HTTP リクエストと応答後の LINE 処理を最大 25 秒待って終了します。
+`worker/.dev.vars.example` を使う場合は、`APPID` に OpenWeatherMap の API キー、`CHANNEL_SECRET` と `CHANNEL_TOKEN` に LINE のチャネル情報を設定してください。`WEATHER_URL` は `wrangler.jsonc` に設定済みです。`.dev.vars` は Git に登録しないでください。
 
-| 環境変数 | 内容 |
-|---|---|
-| `APPID` | OpenWeatherMap の API キー |
-| `WEATHER_URL` | `https://api.openweathermap.org/data/2.5/weather` |
-| `CHANNEL_SECRET` | LINE のチャネルシークレット |
-| `CHANNEL_TOKEN` | LINE のチャネルアクセストークン |
-| `PORT` | 待ち受けるポート番号 |
-
-CI と同じローカル起動確認は `bash .github/scripts/smoke.sh` で実行できます。外部 API や LINE には接続しません。
-
-起動したら、別のターミナルで確かめます。
+テストと静的チェックは `worker/` で実行します。
 
 ```sh
-curl http://localhost:8080/healthz   # ok
-curl http://localhost:8080/          # 東京の天気
+npm run check
+npm run typecheck
+npm test
+npm run coverage
+```
+
+開発 Worker は <https://line-bot-weather-dev.yuta-yoshinaga.workers.dev/>、本番 Worker は <https://line-bot-weather.yuta-yoshinaga.workers.dev/> です。稼働確認はリポジトリのルートから次のコマンドで実行できます。LINE には何も送りません。
+
+```sh
+bash .github/scripts/verify.sh dev
+bash .github/scripts/verify.sh prod
 ```
 
 ### エンドポイント
@@ -133,49 +131,34 @@ LINE から使うには、LINE Developers で Webhook URL に `https://<公開�
 
 ## 開発
 
-```sh
-go build ./...
-go test ./...
-golangci-lint run ./...
-```
-
-依存は次の向きだけです。
+Worker は `worker/src/index.ts` を入口にし、`app.ts` が LINE イベント処理、天気取得、キャッシュ、返信の組み立てをつなぎます。`weatherInteractor.ts` が天気の選択と傘の案内を行い、`weatherPresenter.ts` と `weatherCard.ts` が返信文と Flex カードを作ります。`openWeatherMap.ts` が OpenWeatherMap API と通信します。
 
 ```text
-cmd/server → internal/infrastructure → internal/adapter → internal/usecase → internal/domain
+worker/src/index.ts → app.ts → lineEvents.ts → weatherInteractor.ts
+                                      ├→ openWeatherMap.ts / weatherCache.ts
+                                      └→ weatherPresenter.ts → weatherCard.ts
 ```
 
-| ディレクトリ | 役割 |
-|---|---|
-| `cmd/server` | 起動とルーティング |
-| `internal/infrastructure` | OpenWeatherMap との通信、依存の組み立て |
-| `internal/adapter` | HTTP と LINE の入力処理、返信文の整形 |
-| `internal/usecase` | 天気を取得する処理 |
-| `internal/domain` | 天気のデータ構造 |
+`worker/test/golden/` には、Go 版が作成した期待値があります。Go 版は Git の履歴のコミット `6019d4e` にあります。試験が合わないときは実装を直してください。返信や文の読み取りをわざと変えるときだけ、変わった期待値を同じコミットで直します。
 
-Go のコードの説明は [godoc](https://yuta-yoshinaga.github.io/line-bot-weather/) にあります。`develop` にマージするたびに更新されます。公開する名前には、godoc 用のコメントを英語で付けてください。
-
-ツールのバージョン、テスト方針、コミットの決まりは [`CLAUDE.md`](CLAUDE.md) にあります。
+テスト方針とコミットの決まりは [`CLAUDE.md`](CLAUDE.md) にあります。
 
 ## デプロイ
 
-[Render](https://render.com/) で動かしています。push したコミットの GitHub のチェックがすべて成功すると、自動でデプロイされます。
+CI が通ると、Cloudflare Workers へ自動でデプロイされます。`develop` は開発環境、`master` は本番環境です。
 
-設定の記録は [`render.yaml`](render.yaml) にあります。Render には取り込んでいないため、変更しても設定は変わりません。
-
-デプロイの後は、動いているサーバーの応答を確かめます。LINE には何も送りません。
+秘密の値の登録や、手動でのデプロイは `worker/` から実行します。
 
 ```sh
-bash .github/scripts/verify.sh dev    # 開発環境
-bash .github/scripts/verify.sh prod   # 本番環境
+npx wrangler secret put APPID --env=""             # CHANNEL_SECRET と CHANNEL_TOKEN も同じように登録
+npx wrangler secret put APPID --env production     # 本番も 3 つとも登録
+npx wrangler deploy --env=""             # 開発環境
+npx wrangler deploy --env production      # 本番環境
 ```
 
-| 環境 | ブランチ | URL |
-|---|---|---|
-| 本番 | `master` | <https://line-bot-weather-zif0.onrender.com/> |
-| 開発 | `develop` | <https://line-bot-weather-dev.onrender.com/> |
+秘密の値は開発・本番それぞれに登録します。CPU 使用時間は Workers の無料プランで 1 リクエストあたり 10 ms です。正規表現に入れ子の繰り返しを避け、起動時や地名検索で大きな表全体を何度も走査しないでください。
 
-`master` に push すると、バージョンのタグと [GitHub Release](https://github.com/yuta-yoshinaga/line-bot-weather/releases) も自動で作られます。
+`master` に push すると、バージョンのタグと [GitHub Release](https://github.com/yuta-yoshinaga/line-bot-weather/releases) が自動で作られ、本番の Worker も更新されます。
 
 ## コントリビュート
 

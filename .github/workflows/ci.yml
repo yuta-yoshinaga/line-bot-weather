@@ -10,24 +10,73 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test-hooks:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: Check formatting and lint
+        working-directory: worker
+        run: npm run check
+
+      - name: Typecheck
+        working-directory: worker
+        run: npm run typecheck
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: Coverage
+        working-directory: worker
+        run: npm run coverage
+
+      - name: Wrangler dry run
+        working-directory: worker
+        run: |
+          npx wrangler deploy --dry-run --env=""
+          npx wrangler deploy --dry-run --env production
+
+  hook-tests:
     name: Hook Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Install goimports
-        run: go install golang.org/x/tools/cmd/goimports@v0.54.0
+      - name: Compare the shared hooks with go_trumpcards
+        run: scripts/shared-hooks.sh check
 
       - name: Run hook tests
         run: |
@@ -51,47 +100,60 @@ jobs:
             echo "note: $skipped test file(s) skipped -- they verified nothing here"
           fi
 
-  lint:
-    name: Lint
+  deploy:
+    name: Deploy
+    if: github.event_name == 'push'
+    needs: [ lint, tests, hook-tests ]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: cloudflare
+    concurrency:
+      group: deploy-${{ github.ref_name }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          go-version-file: go.mod
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
 
-      - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
-        with:
-          version: v2.16.0
-          skip-cache: true
+      - name: Install dependencies
+        working-directory: worker
+        run: npm ci
 
-  test:
-    name: Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A slow run must not put an older commit over a newer one.
+      - name: Check that this is still the newest commit
+        id: newest
+        run: |
+          set -euo pipefail
+          tip=$(git ls-remote --exit-code origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipped: $GITHUB_REF_NAME has moved to $tip"
+          fi
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
+      - name: Deploy the Worker
+        if: steps.newest.outputs.deploy == 'true'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            develop) npx wrangler deploy --env="" ;;
+            master) npx wrangler deploy --env production ;;
+            *) echo "no Worker for $GITHUB_REF_NAME" >&2; exit 1 ;;
+          esac
 
-      - name: Download dependencies
-        run: go mod download
-
-      - name: Build
-        run: go build ./...
-
-      - name: Run tests with coverage
-        run: go test -race -coverprofile=coverage.out ./...
-
-      - name: Show total coverage
-        run: go tool cover -func=coverage.out | tail -n 1
-
-      - name: Smoke test
-        run: bash .github/scripts/smoke.sh
+      - name: Check the live Worker
+        if: steps.newest.outputs.deploy == 'true'
+        run: |
+          sleep 10
+          case "$GITHUB_REF_NAME" in
+            develop) bash .github/scripts/verify.sh dev ;;
+            master) bash .github/scripts/verify.sh prod ;;
+          esac

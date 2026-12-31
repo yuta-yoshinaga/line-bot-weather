@@ -1,111 +1,110 @@
-# CLAUDE.md
+# LINE Weather Worker
 
-LINE chatbot in Go that receives a location (Japanese prefecture or major city name, or current coordinates) and returns current weather or a forecast up to four days ahead with umbrella guidance from the OpenWeatherMap API. Deployed on Render with separate development and production environments. Module: `github.com/yuta-yoshinaga/line-bot-weather`.
+A Japanese LINE weather chatbot implemented as a TypeScript Cloudflare Worker. It accepts Japanese prefecture or city names, supported place readings, dates, weather questions, and location messages, then replies with current weather or forecasts from OpenWeatherMap. The Worker serves the development channel (`line-bot-weather-dev`) and production channel (`line-bot-weather`). The former Go implementation is preserved in Git history at commit `6019d4e`.
 
 ## Requirements
 
-| Tool | Version |
-|------|---------|
-| [Go](https://go.dev/) | the version in `go.mod`, or later |
-| [golangci-lint](https://golangci-lint.run/) | v2.16.0 |
-| `goimports` | any (`golang.org/x/tools/cmd/goimports`) |
-| [jq](https://jqlang.github.io/jq/) | any (used by hooks) |
-| [Python](https://www.python.org/) | 3.x (used by hooks) |
+- Node.js 24 and npm
+- OpenWeatherMap API key
+- LINE Developers Messaging API channel for webhook use
+- `jq` and Python 3 for hook checks; Bash and Git for repository scripts
 
 ## Commands
 
+Run commands in `worker/` unless shown otherwise.
+
 ```sh
-# Build & run
-go build ./...
-go build -tags netgo -ldflags '-s -w' -o app ./cmd/server
-set -a; . ./.env; set +a          # Export local env vars (.env is not loaded by the app)
-go run ./cmd/server              # Start HTTP server on :$PORT
-
-# Test & coverage
-go test ./...
-go test -v -run ^TestWeatherInteractor_GetWeather$ ./internal/usecase   # Single test
-go test -coverprofile=coverage.out -covermode=set ./...                # Coverage profile
-
-# Format & lint
-goimports -local github.com/yuta-yoshinaga/line-bot-weather -w <file>  # Not gofmt; ./... is unsupported
-golangci-lint run ./...
-
-# Hook self-tests
-for t in .claude/hooks/*.test.sh .agents/hooks/*.test.sh; do bash "$t" || echo "FAIL $t"; done
-
-# Every local check at once, as `dele-receipt` runs it for delegated work
-.claude/receipt-check.sh
+npm ci
+npm run check
+npm run typecheck
+npm test
+npm run coverage
+npm run dev
 ```
 
-## Environment Variables
+From the repository root, `.claude/receipt-check.sh full` runs hook tests, check, typecheck, and coverage. `.claude/receipt-check.sh quick` runs check and typecheck.
 
-| Variable | Purpose |
-|----------|---------|
-| `APPID` | OpenWeatherMap API key |
-| `WEATHER_URL` | Base URL for the OpenWeatherMap API |
-| `CHANNEL_SECRET` | LINE Messaging API channel secret |
-| `CHANNEL_TOKEN` | LINE Messaging API channel access token |
-| `PORT` | HTTP listen port |
+## Secret values
 
-The application does **not** load `.env` files — [`cmd/server/main.go`](cmd/server/main.go) reads only `os.Getenv`. [`.env.example`](.env.example) lists the API variables (also set `PORT` locally). `APPID`, `WEATHER_URL`, and `PORT` are required; empty `CHANNEL_SECRET` or `CHANNEL_TOKEN` logs one warning and leaves weather endpoints available while LINE callbacks are disabled. SIGINT and SIGTERM trigger graceful shutdown, with a 25-second total deadline for HTTP requests and pending LINE work. Export `.env` manually with `set -a; . ./.env; set +a` before running. Tests must not use the network or environment variables. Run the local startup smoke check with `bash .github/scripts/smoke.sh`; it uses only a local fake weather API. After a deploy, run `bash .github/scripts/verify.sh dev` (or `prod`) to check the live endpoints; it sends nothing to LINE.
+Copy `worker/.dev.vars.example` to `worker/.dev.vars` for local development, then fill in `APPID`, `CHANNEL_SECRET`, and `CHANNEL_TOKEN`. `.dev.vars` is ignored by Git. `WEATHER_URL` is configured in `worker/wrangler.jsonc` and is not a secret. For deployed environments, set each required value with `npx wrangler secret put NAME` from `worker/`, separately for development and production. Never commit secret values.
 
-## Architecture
+## Worker source
 
-Clean Architecture with strict inward dependency direction (never reverse it):
+- `worker/src/app.ts`: builds the request handler and wires weather lookup, caching, reporting, and LINE events.
+- `worker/src/calendarDays.ts`: finds calendar dates, weekdays, holidays, and periods and resolves them into supported relative forecast requests.
+- `worker/src/days.ts`: recognizes supported and unsupported Japanese and English forecast-day phrases.
+- `worker/src/goMath.ts`: matches Go-compatible rounding behavior used by forecast text.
+- `worker/src/goQuery.ts`: parses and encodes query values with Go-compatible URL semantics.
+- `worker/src/goStrings.ts`: provides string replacement, whitespace trimming, and Han-character helpers.
+- `worker/src/index.ts`: exports the Cloudflare Worker fetch entry point.
+- `worker/src/intent.ts`: detects weekly forecasts, umbrella questions, and group weather intent.
+- `worker/src/lineEvents.ts`: validates and processes LINE webhook events and sends replies.
+- `worker/src/openWeatherMap.ts`: calls OpenWeatherMap and parses current weather and forecast responses.
+- `worker/src/placePair.ts`: locates up to two places in a message.
+- `worker/src/placeReadings.ts`: matches kana and romanized place readings.
+- `worker/src/placeSearch.ts`: searches place names and filters ambiguous matches.
+- `worker/src/places.ts`: defines prefectures, cities, and their alternate readings.
+- `worker/src/postback.ts`: encodes and parses location, place, and forecast postback data.
+- `worker/src/quickReplies.ts`: builds guidance, forecast, umbrella, and retry buttons.
+- `worker/src/readingRemainder.ts`: checks whether text around a place reading contains only allowed intent words and particles.
+- `worker/src/report.ts`: defines weather output, report, card, and forecast data types.
+- `worker/src/understanding.ts`: provides message understanding helpers.
+- `worker/src/warmUp.ts`: prepares commonly used matchers while the Worker starts.
+- `worker/src/weather.ts`: defines weather data and repository interfaces and precipitation checks.
+- `worker/src/weatherCache.ts`: caches weather responses for five minutes by place.
+- `worker/src/weatherCard.ts`: builds LINE Flex weather cards.
+- `worker/src/weatherInteractor.ts`: fetches current, daily, and weekly weather and computes umbrella advice.
+- `worker/src/weatherPresenter.ts`: formats weather text and card data for replies.
 
-`cmd/server` -> `internal/infrastructure` -> `internal/adapter` -> `internal/usecase` -> `internal/domain`
+## Architecture and behavior
 
-- **`internal/domain`**: Plain Go domain structs with no internal dependencies (`CurrentWeather`, `Forecast`, `ForecastEntry`, `ForecastMain`, `Weather`, `Main`, `Wind`, `Rain`, `Clouds`, `Coord`, `Sys`).
-- **`internal/usecase`**: Business logic (`WeatherInteractor`), input structs, repository interface, and repository mock.
-- **`internal/usecase/presenter`**: `WeatherOutput`, `WeatherPresenterIF`, `WeatherReport` and `WeatherCard` for text and card data, and its mock.
-- **`internal/adapter/controller`**: HTTP and LINE handlers (`WeatherController`, `WeatherLineController`), Flex weather-card construction, and interfaces.
-- **`internal/adapter/controller/usecase`**: `WeatherInteractor_mock.go` for controller tests.
-- **`internal/adapter/presenter`**: Formats weather output into reply text (`WeatherPresenter`).
-- **`internal/infrastructure`**: External API client (`OpenWeatherMapRepository`), five-minute response cache (`CachedRepository`, which fetches the full five-day forecast once per place), and DI wiring (`FactoryMethod.go`).
+The Worker keeps dependencies flowing from the entry point through event handling and weather use cases to external API and presentation helpers. `app.ts` assembles these pieces. `openWeatherMap.ts` owns OpenWeatherMap credentials and request parameters; callers provide coordinates and forecast count. `weatherInteractor.ts` selects current weather or a forecast from today through four days ahead and computes umbrella advice. `weatherPresenter.ts` formats the supplied advice and reply text.
 
-- **DI**: [`internal/infrastructure/web/FactoryMethod.go`](internal/infrastructure/web/FactoryMethod.go) wires repository, presenter, interactor, and controllers.
-- **HTTP entrypoints**: [`internal/infrastructure/web/Routes.go`](internal/infrastructure/web/Routes.go) registers only `GET /` (`GetWeather`), `POST /callback` (`GetWeatherLine`), and `GET /healthz` (Render health check; does not call the weather API). Other paths return 404.
-- Render build command must target `./cmd/server`.
-- Render deploys `develop` (development) and `master` (production) only after all GitHub checks on the commit pass (Auto-Deploy: After CI Checks Pass).
-- OpenWeatherMap credentials and request parameters are owned by `OpenWeatherMapRepository`; callers provide coordinates and forecast count.
-- `WeatherInteractor.GetWeather` selects current weather or a forecast for a day from today through four days ahead and computes umbrella advice; the presenter formats the supplied advice and reply text. Current and single-day cards also show three-hour entries in the forecast location's time zone and note when rain or snow (30% or more) is expected to start.
-- `resolveCalendarDays` rewrites weekdays, dates, and holidays in LINE text into the relative words that `findDay` and `weekIntent` read, counting in JST from the controller's clock. Place lookup and group intent use the original text. A place followed by 町 or by a form of address such as さん is not a place; add other look-alikes to `otherPlaces`.
-- The LINE reply client has a 10-second default timeout. Weather replies use a Flex card when card data is available and otherwise use the presenter text. Weather, location, and place replies include quick replies for other supported days, umbrella advice, and the five-day forecast; place postbacks carry the exact place name and location postbacks retain their v1 coordinate format. Two-place postbacks (v3) carry both names. Weekly forecasts fetch 40 forecast entries once and show up to five local calendar days with forecasts, starting tomorrow when no forecast remains for today. A rejected Flex reply (HTTP 400) is retried once as text with the same quick replies. Group and room text replies require both a recognized place and weather intent. Tests may override the controller's private timeout to exercise timeout handling.
+`resolveCalendarDays` rewrites weekdays, dates, and holidays in LINE text into the relative words consumed by `findDay` and `weekIntent`, counting in JST from the clock passed to `createApp`. Place lookup and group intent use the original text. A place followed by 町 or a form of address such as さん is not a place; add other look-alikes to `otherPlaces` in `placeSearch.ts`.
+
+The LINE reply client uses a 10-second default timeout. Weather replies use a Flex card when card data is available and otherwise use presenter text. Weather, location, and place replies include quick replies for other supported days, umbrella advice, and the five-day forecast; place postbacks carry the exact place name and location postbacks retain their v1 coordinate format. Two-place postbacks (v3) carry both names. Weekly forecasts fetch 40 forecast entries once and show up to five local calendar days, starting tomorrow when no forecast remains for today. A rejected Flex reply (HTTP 400) is retried once as text with the same quick replies. Group and room text replies require both a recognized place and weather intent.
+
+`worker/test/golden/` contains expected values created by the former Go implementation. They describe the current behavior. If a test against them fails, fix the code. When a reply or a reading of a message changes on purpose, update only the affected values in the same commit and say why.
 
 ## Testing
 
-- Follow **TDD (Red -> Green -> Refactor)**. Unit tests are mandatory and must ship in the same commit as the implementation.
-- **Coverage**: Modified packages under `internal/usecase/` and `internal/adapter/` (excluding the mock-only `internal/usecase/presenter/` and `internal/adapter/controller/usecase/` packages) must reach **80% or higher**, measured with the `coverage-gate` skill (`.claude/skills/coverage-gate/`).
-- **No network or env vars in tests**: Fake external HTTP calls with `net/http/httptest`.
-- **Mocks**: `testify/mock` implementations in `*_mock.go` (`internal/usecase/OpenWeatherMapRepository_mock.go`, `internal/usecase/presenter/WeatherPresenter_mock.go`, `internal/adapter/controller/usecase/WeatherInteractor_mock.go`).
-- **Nil checks**: Use `require.NotNil` — `assert.NotEqual(t, nil, ptr)` lets typed nil pointers pass.
+- Follow TDD (Red → Green → Refactor) for implementation changes; ship unit tests with implementation changes.
+- Tests must not use the network or environment variables. Stub external HTTP calls with the test fetch implementation.
+- Use `npm run check`, `npm run typecheck`, `npm test`, and `npm run coverage` from `worker/` as appropriate.
+- `npm run coverage` fails below 80% for lines, statements, functions or branches.
 
 ## Hooks
 
-| Hook | Behavior |
-|------|----------|
-| `commit-sanity` | Rejects empty commits, `git commit -a`/`--all` and path-limited commits, merge conflict markers, and staged Go files not formatted with `goimports` |
-| `go-commit-gate` | Runs `golangci-lint` and `go test` against a temporary checkout of staged content when Go files are staged |
-| `git-restore-guard` | Rejects `checkout` / `restore` commands that discard uncommitted changes |
-| `proc-kill-guard` | Rejects self-killing process-pattern commands such as `pkill -f` |
-| `unquoted-heredoc-backtick-guard` | Rejects backticks inside unquoted heredoc bodies |
+Always run `git commit` standalone; never chain it with `git add` using `&&`, because the hooks read the index before the command runs. `git -C <worktree> commit` receives the same checks; write the path literally, because a path in a variable skips them. No hook runs the Worker checks at commit time, so run them first.
 
-Always run `git commit` standalone — **never** chain it with `git add` using `&&`. The empty-index, conflict-marker, format, lint, and test checks run only for commands starting with `git commit`, and they read the index before execution. `git -C <worktree> commit` receives the same checks; write the path literally instead of using a variable.
+| Hook | Behavior |
+|---|---|
+| `commit-sanity` | Rejects empty commits, commits that bypass the index, and merge conflict markers. |
+| `bulk-add-guard` | Rejects `git add -A`, `git add .`, and `git add -u` without a path; name the files instead. |
+| `git-restore-guard` | Rejects `checkout` or `restore` commands that discard uncommitted changes. |
+| `worktree-branch-guard` | Rejects moving a branch that another worktree has checked out. |
+| `proc-kill-guard` | Rejects self-killing process-pattern commands such as `pkill -f`. |
+| `unquoted-heredoc-backtick-guard` | Rejects backticks inside unquoted heredoc bodies. |
+| Worker TypeScript formatter | After Write/Edit/MultiEdit of a `worker/**/*.ts` file, runs `worker/node_modules/.bin/biome format --write` when Biome is installed. |
+| Agent Git safety guard | Blocks destructive Git commands listed in `.agents/rules/00-contract.md`. |
+
+The files listed in `.claude/hooks/shared-hooks.manifest` and `scripts/shared-hooks.*` are copies from `go_trumpcards`; change those copies in their source repository, not here. `scripts/shared-hooks.sh check` verifies them and needs network access. CI's Hook Tests job runs the local hook tests and that comparison.
 
 ## Git
 
-- **PR target**: `develop`.
-- **Releases**: Pushing to `master` triggers version bump, git tag, and GitHub Release ([`.github/workflows/release-tag.yml`](.github/workflows/release-tag.yml)).
-- **Conventional Commits**: `<type>[optional scope]: <description>` using types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`.
-- **Merge policy**: Merge only when the user explicitly instructs it. The one exception is Renovate, which merges its own minor and patch updates into `develop` after every check passes.
-- **Dependency updates**: Renovate ([`renovate.json`](renovate.json)) opens weekly PRs for Go modules, the Go version, GitHub Actions, `golangci-lint`, `goimports` and `doc2go`, seven days after a release. Major updates, a new Go line, and the release-only actions wait for the user. Dependabot opens security fixes only.
+- PR target: `develop`.
+- Releases: pushing to `master` triggers a version tag and GitHub Release through `.github/workflows/release-tag.yml`.
+- Conventional Commits: `<type>[optional scope]: <description>` with types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, and `ci`.
+- Merge only when the user explicitly instructs it. Renovate can merge minor and patch dependency updates into `develop` after checks pass.
 
 ## CI
 
-- Hook self-tests, lint (`golangci-lint`), `go test`, the startup smoke test ([`.github/scripts/smoke.sh`](.github/scripts/smoke.sh)), and CodeQL ([`.github/workflows/codeql-analysis.yml`](.github/workflows/codeql-analysis.yml)).
-- [`.github/workflows/godoc.yml`](.github/workflows/godoc.yml) builds the Go documentation on every PR and publishes it at https://yuta-yoshinaga.github.io/line-bot-weather/ after a push to `develop`.
+The required status checks are `Lint`, `Tests`, and `Hook Tests`. Lint installs Worker npm dependencies and runs check and typecheck. Tests installs dependencies, runs coverage, and performs development and production Wrangler dry runs. Hook Tests checks shared copies and runs local hook tests. CodeQL analyzes JavaScript and TypeScript without a build. After a push to `develop` or `master`, the `Deploy` job runs once those three pass.
 
-## Detailed Rules
+## Deployment and CPU limit
 
-- [`.claude/rules/go.md`](.claude/rules/go.md) -- Rules while editing `**/*.go`
-- [`.agents/rules/`](.agents/rules/) -- Agent contract and Go rules (Japanese)
+A push or merge to `develop` deploys development, and a push to `master` deploys production. The `Deploy` job reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the GitHub environment `cloudflare`, which only those two branches can use. It skips a commit that is no longer the newest on its branch, and it runs `verify.sh` afterwards.
+
+To deploy by hand from `worker/`: `npx wrangler deploy --env=""` for development and `npx wrangler deploy --env production` for production. Verify a deployment with `bash .github/scripts/verify.sh dev` or `prod` from the repository root.
+
+The Workers free plan allows 10 ms of CPU time per request. Keep regular expressions free of nested repetition and avoid walking whole tables for each message. `warmUp.ts` runs the reply code at startup, which is not counted against the request; add new reply paths to it.

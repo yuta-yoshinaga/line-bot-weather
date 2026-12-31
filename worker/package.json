@@ -1,0 +1,21 @@
+{
+  "name": "line-bot-weather-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@cloudflare/workers-types": "5.20261223.1",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "4.1.12",
+    "typescript": "7.1.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.177.0"
+  }
+}
