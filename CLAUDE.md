@@ -1,6 +1,16 @@
 # CLAUDE.md
 
-LINE chatbot in Go that receives a location (Japanese prefecture or major city name, or current coordinates) and returns current weather or a forecast up to four days ahead with umbrella guidance from the OpenWeatherMap API. Deployed on Render with separate development and production environments. Module: `github.com/yuta-yoshinaga/line-bot-weather`.
+LINE chatbot in Go that receives a location (Japanese prefecture or major city name, or current coordinates) and returns current weather or a forecast up to four days ahead with umbrella guidance from the OpenWeatherMap API. Runs on Cloudflare Workers, with the Go version on Render as the fallback; each has separate development and production environments. Module: `github.com/yuta-yoshinaga/line-bot-weather`.
+
+## Cloudflare Worker
+
+`worker/` is a TypeScript port of the Go bot. Since 2026-12-31 the LINE webhooks of both channels point to it: `line-bot-weather-dev` (development) and `line-bot-weather` (production), on the Workers free plan. The Go services on Render still run as the fallback; to go back, set the webhook to the Render `/callback` URL.
+
+- From `worker/`: `npm ci`, `npm run check`, `npm run typecheck`, `npm test`, `npm run coverage`.
+- Deploy by hand: `npx wrangler deploy --env=""` for development, `npx wrangler deploy --env production` for production. A push or merge does not deploy the Worker.
+- Register secret values with `wrangler secret put` (`APPID`, `CHANNEL_SECRET`, `CHANNEL_TOKEN`), once for each environment.
+- The Go version generated the expected values in `test/golden`; do not edit them by hand. Change replies or text understanding in both Go and the Worker.
+- The free plan allows 10 ms of CPU time for each request, so keep regular expressions free of nested repetition and avoid walking whole tables.
 
 ## Requirements
 
