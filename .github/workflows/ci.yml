@@ -9,15 +9,13 @@ on:
 permissions:
   contents: read
 
-# Only a pull request cancels its older runs. Render deploys a commit after its checks pass, so a
-# cancelled run on develop could leave a server change undeployed (see Render in CLAUDE.md).
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  worker:
-    name: Worker
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -42,6 +40,24 @@ jobs:
         working-directory: worker
         run: npm run typecheck
 
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install dependencies
+        working-directory: worker
+        run: npm ci
+
       - name: Coverage
         working-directory: worker
         run: npm run coverage
@@ -52,20 +68,12 @@ jobs:
           npx wrangler deploy --dry-run --env=""
           npx wrangler deploy --dry-run --env production
 
-  test-hooks:
+  hook-tests:
     name: Hook Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Install goimports
-        run: go install golang.org/x/tools/cmd/goimports@v0.54.0
 
       - name: Compare the shared hooks with go_trumpcards
         run: scripts/shared-hooks.sh check
@@ -91,48 +99,3 @@ jobs:
           if [ "${skipped:-0}" -gt 0 ]; then
             echo "note: $skipped test file(s) skipped -- they verified nothing here"
           fi
-
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
-        with:
-          version: v2.16.0
-          skip-cache: true
-
-  test:
-    name: Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Download dependencies
-        run: go mod download
-
-      - name: Build
-        run: go build ./...
-
-      - name: Run tests with coverage
-        run: go test -race -coverprofile=coverage.out ./...
-
-      - name: Show total coverage
-        run: go tool cover -func=coverage.out | tail -n 1
-
-      - name: Smoke test
-        run: bash .github/scripts/smoke.sh

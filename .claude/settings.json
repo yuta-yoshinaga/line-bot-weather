@@ -12,12 +12,6 @@
           },
           {
             "type": "command",
-            "command": "hook=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}/.claude/hooks/go-format-guard.sh\"; if [ -f \"$hook\" ]; then bash \"$hook\"; else echo \"{}\"; fi",
-            "timeout": 15,
-            "statusMessage": "Checking staged formatting..."
-          },
-          {
-            "type": "command",
             "command": "hook=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}/.claude/hooks/bulk-add-guard.sh\"; if [ -f \"$hook\" ]; then bash \"$hook\"; else echo \"{}\"; fi",
             "timeout": 15,
             "statusMessage": "Checking for bulk staging..."
@@ -45,12 +39,6 @@
             "command": "hook=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}/.claude/hooks/unquoted-heredoc-backtick-guard.sh\"; if [ -f \"$hook\" ]; then bash \"$hook\"; else echo \"{}\"; fi",
             "timeout": 15,
             "statusMessage": "Checking unquoted heredocs..."
-          },
-          {
-            "type": "command",
-            "command": "hook=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}/.claude/hooks/go-commit-gate.sh\"; if [ -f \"$hook\" ]; then bash \"$hook\"; else echo \"{}\"; fi",
-            "timeout": 180,
-            "statusMessage": "Running Go lint and tests..."
           }
         ]
       }
@@ -61,8 +49,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r '.tool_response.filePath // .tool_input.file_path' | { read -r f; case \"$f\" in *.go) goimports -local github.com/yuta-yoshinaga/line-bot-weather -w \"$f\" 2>/dev/null ;; esac; } || true",
-            "statusMessage": "Running goimports..."
+            "command": "jq -r '.tool_response.filePath // .tool_input.file_path' | { read -r f; case \"$f\" in */worker/*.ts) root=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}\"; biome=\"$root/worker/node_modules/.bin/biome\"; [ ! -x \"$biome\" ] || (cd \"$root/worker\" && \"$biome\" format --write \"$f\") ;; esac; } || true",
+            "statusMessage": "Formatting Worker TypeScript..."
           }
         ]
       }
