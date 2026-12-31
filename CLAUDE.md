@@ -106,5 +106,3 @@ The required status checks are `Lint`, `Tests`, and `Hook Tests`. Lint installs 
 Deploy by hand from `worker/`: `npx wrangler deploy --env=""` for development and `npx wrangler deploy --env production` for production. Verify a deployment with `bash .github/scripts/verify.sh dev` or `prod` from the repository root. A push or merge alone does not deploy.
 
 The Workers free plan allows 10 ms of CPU time per request. Keep regular expressions free of nested repetition and avoid walking whole tables for each message. `warmUp.ts` runs the reply code at startup, which is not counted against the request; add new reply paths to it.
-
-The former Render services are suspended, not deleted. To go back, resume them and set the LINE webhook to their `/callback` URL.
