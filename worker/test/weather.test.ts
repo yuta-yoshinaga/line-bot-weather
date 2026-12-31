@@ -68,6 +68,102 @@ describe("weather presenter", () => {
     });
     expect(report.text).toContain(`最大${rounded}です。`);
   });
+  it.each([
+    [0.295, "30%", "折りたたみ傘があると安心です。"],
+    [0.495, "50%", "傘を持っていくのがおすすめです。"],
+  ])("rounds pop %s and chooses umbrella guidance", async (pop, rounded, advice) => {
+    const repo: WeatherRepository = {
+      getCurrentWeather: async () => ({
+        name: "X",
+        weather: [sunny],
+        main: { temp: 1, feelsLike: 1, humidity: 1 },
+        wind: { speed: 1 },
+        dt: 1,
+      }),
+      getForecast: async () => ({
+        city: { name: "", timezone: undefined },
+        list: [{ dt: 1, main: { temp: 1 }, pop, weather: [] }],
+      }),
+    };
+    const report = await getWeatherReport(
+      { ...baseInput, umbrella: true },
+      repo,
+      () => new Date("2025-01-01T00:00:00Z"),
+    );
+    expect(report.text).toContain(`最大${rounded}です。`);
+    expect(report.text).toContain(advice);
+  });
+  it("uses the earlier entry when two entries are equally distant from noon", () => {
+    const report = presentWeather({
+      name: "X",
+      day: 1,
+      umbrella: "none",
+      location: 32400,
+      week: undefined,
+      weekFromToday: false,
+      forecast: {
+        city: { name: "X", timezone: 32400 },
+        list: [
+          {
+            dt: Date.UTC(2025, 0, 2, 9) / 1000,
+            main: { temp: 1 },
+            pop: 0,
+            weather: [{ id: 800, description: "先の天気", icon: "01d" }],
+          },
+          {
+            dt: Date.UTC(2025, 0, 2, 15) / 1000,
+            main: { temp: 2 },
+            pop: 0,
+            weather: [{ id: 801, description: "後の天気", icon: "02d" }],
+          },
+        ],
+      },
+    });
+    expect(report.text).toContain("昼の天気は先の天気");
+  });
+  it("keeps a half hour forecast timezone offset", async () => {
+    const entries = [{ dt: Date.UTC(2025, 0, 2, 2) / 1000, main: { temp: 8 }, pop: 0, weather: [sunny] }];
+    const report = await getWeatherReport(
+      { ...baseInput, day: 1, localDate: true },
+      repository(undefined, { city: { name: "X", timezone: 19800 }, list: entries }),
+      () => new Date("2025-01-01T00:00:00Z"),
+    );
+    expect(report.card?.title).toContain("1/2");
+  });
+  it("distinguishes UTC timezone from an omitted timezone", async () => {
+    const entries = [{ dt: Date.UTC(2025, 0, 2, 4) / 1000, main: { temp: 8 }, pop: 0, weather: [sunny] }];
+    const at = () => new Date("2025-01-01T20:00:00Z");
+    const utc = await getWeatherReport(
+      { ...baseInput, day: 1, localDate: true },
+      repository(undefined, { city: { name: "X", timezone: 0 }, list: entries }),
+      at,
+    );
+    const missing = await getWeatherReport(
+      { ...baseInput, day: 1, localDate: true },
+      repository(undefined, { city: { name: "X", timezone: undefined }, list: entries }),
+      at,
+    );
+    expect(utc.text).toContain("明日のX");
+    expect(missing.text).toContain("天気を取得できませんでした");
+  });
+  it("gives unknown umbrella advice when only the forecast request fails", async () => {
+    const repo: WeatherRepository = {
+      getCurrentWeather: async () => ({
+        name: "X",
+        weather: [sunny],
+        main: { temp: 1, feelsLike: 1, humidity: 1 },
+        wind: { speed: 1 },
+        dt: 1,
+      }),
+      getForecast: async () => undefined,
+    };
+    const report = await getWeatherReport(
+      { ...baseInput, umbrella: true },
+      repo,
+      () => new Date("2025-01-01T00:00:00Z"),
+    );
+    expect(report.text).toContain("予報を取得できなかったため、傘が必要かはわかりません。");
+  });
   it("keeps a nil week distinct from an empty week", () => {
     expect(
       presentWeather({

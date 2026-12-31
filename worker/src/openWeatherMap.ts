@@ -19,7 +19,11 @@ export function createOpenWeatherMap(options: {
   };
   const json = async (url: string): Promise<unknown | undefined> => {
     const response = await request(url);
-    if (response === undefined || response.status !== 200) return undefined;
+    if (response === undefined) return undefined;
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => {});
+      return undefined;
+    }
     try {
       return JSON.parse(await response.text()) as unknown;
     } catch (error) {

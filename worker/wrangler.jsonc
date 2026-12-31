@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // 開発環境。本番の設定は切り替えるときに足す
+  "name": "line-bot-weather-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": { "WEATHER_URL": "https://api.openweathermap.org/data/2.5/weather" },
+  // wrangler secret put で登録する。1 つでも欠けていると deploy が失敗する
+  "secrets": { "required": ["APPID", "CHANNEL_SECRET", "CHANNEL_TOKEN"] },
+  "observability": { "enabled": true, "head_sampling_rate": 1 }
+}
