@@ -180,7 +180,7 @@ export function parsePostbackDay(value: string): [number, boolean] | [undefined,
 function parseAtoi(value: string): number | undefined {
   return /^[+-]?[0-9]+$/u.test(value) ? Number(value) : undefined;
 }
-function parseFloatGo(value: string): number | undefined {
+export function parseFloatGo(value: string): number | undefined {
   if (/^[+-]?(?:Inf|Infinity)$/u.test(value)) return value.startsWith("-") ? -Infinity : Infinity;
   if (value === "NaN") return Number.NaN;
   const decimal =

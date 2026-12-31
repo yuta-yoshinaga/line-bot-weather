@@ -28,16 +28,16 @@ export function newReplacer(...pairs: string[]): (text: string) => string {
 }
 
 export function isSpace(rune: string): boolean {
-  return Array.from(rune).length === 1 && spaceRunes.includes(rune);
+  return rune.length === 1 && spaceRunes.includes(rune);
 }
 
 export function trimSpace(text: string): string {
-  const runes = Array.from(text);
+  // 空白はどれも UTF-16 の 1 単位なので、文字に分けなくてよい
   let start = 0;
-  let end = runes.length;
-  while (start < end && isSpace(runes[start] ?? "")) start += 1;
-  while (end > start && isSpace(runes[end - 1] ?? "")) end -= 1;
-  return runes.slice(start, end).join("");
+  let end = text.length;
+  while (start < end && isSpace(text.charAt(start))) start += 1;
+  while (end > start && isSpace(text.charAt(end - 1))) end -= 1;
+  return text.slice(start, end);
 }
 
 export function trimLeft(text: string, cutset: string): string {

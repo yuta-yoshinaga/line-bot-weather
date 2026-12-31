@@ -163,36 +163,38 @@ function onlyDayPhrase(text: string): boolean {
 }
 function ambiguousKanaMatches(before: string, after: string, form: string): boolean {
   if (after.startsWith("町") || after.startsWith("ちょう")) return false;
-  if (trimReadingSpace(before + after) === "") return true;
+  if (onlySeparators(before) && onlySeparators(after)) return true;
   if (after.startsWith("市場")) return false;
-  if (form === "なら" && dayAtEndPattern.test(before)) return false;
+  if (form === "なら" && dayAtEndPattern.test(lastPart(before))) return false;
   for (const prefix of ["県", "市", "の天気", "のてんき"]) if (after.startsWith(prefix)) return true;
   if (after.startsWith("けん") && kanaEnds(after.slice(2))) return true;
   const rest = after.startsWith("し") ? after.slice(1) : undefined;
   if (rest !== undefined && form !== "さが" && form !== "なら" && kanaEnds(rest)) return true;
   const left = trimSpace(before);
   const right = trimSpace(after);
-  if (left !== "" && !left.endsWith("の") && !sharedDayWordsPattern.test(left) && !left.endsWith("、"))
-    return false;
-  return isAllowedReadingRemainder(left) && isAllowedReadingRemainder(right);
+  // Go 版と条件の順だけが違う。長い文で時間のかかる sharedDayWordsPattern を最後に調べる
+  if (!isAllowedReadingRemainder(left) || !isAllowedReadingRemainder(right)) return false;
+  return left === "" || left.endsWith("の") || left.endsWith("、") || sharedDayWordsPattern.test(left);
 }
 function kanaStarts(before: string): boolean {
-  const runes = Array.from(before);
-  const last = runes[runes.length - 1] ?? "";
+  const last = Array.from(before.slice(-2)).at(-1) ?? "";
   if (before === "" || last === "の" || isReadingSeparator(last)) return true;
-  return (
-    dayAtEndPattern.test(before) || kanaTodayStartsPattern.test(before) || kanaStartsWeekPattern.test(before)
-  );
+  const end = lastPart(before);
+  return dayAtEndPattern.test(end) || kanaTodayStartsPattern.test(end) || kanaStartsWeekPattern.test(end);
+}
+// 文の終わりだけを見る正規表現に長い文を渡すと、地名の数だけ全文を調べて遅くなる
+function lastPart(text: string): string {
+  return text.slice(-64);
 }
 function kanaEnds(after: string): boolean {
-  const next = Array.from(after)[0] ?? "";
+  const next = Array.from(after.slice(0, 2))[0] ?? "";
   return (
     after === "" ||
     after.startsWith("って") ||
     after.startsWith("から") ||
     after.startsWith("まで") ||
     "のはにでもがへ".includes(next) ||
-    (next === "だ" && (Array.from(after).length === 1 || kanaEndsDaPattern.test(after))) ||
+    (next === "だ" && (after === "だ" || kanaEndsDaPattern.test(after))) ||
     isReadingSeparator(next) ||
     isHan(next)
   );
@@ -200,8 +202,7 @@ function kanaEnds(after: string): boolean {
 function isReadingSeparator(rune: string): boolean {
   return isSpace(rune) || readingPunctuation.includes(rune);
 }
-function trimReadingSpace(text: string): string {
-  return Array.from(text)
-    .filter((rune) => !isReadingSeparator(rune))
-    .join("");
+function onlySeparators(text: string): boolean {
+  for (const rune of text) if (!isReadingSeparator(rune)) return false;
+  return true;
 }
