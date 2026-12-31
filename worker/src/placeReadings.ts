@@ -75,6 +75,9 @@ const romajiWeatherContext =
   /\b(?:weather|forecast|rain|raining|rainy|snow|sunny|umbrella|tenki|temperature|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|next week)\b/u;
 const readingPunctuation = "、。,.「」()!?";
 
+// 地名ごとに読みの表を全部たどると、起動直後の Worker で CPU 時間の上限に近づく
+const readingsByWord = Map.groupBy(placeReadings, (reading) => reading.word);
+
 export function findPlaceWithReadings(text: string): Place | undefined {
   const readingText = normalizeKyotoDay(stripURLs(text));
   const found = findPlace(text);
@@ -85,8 +88,7 @@ export function findPlaceWithReadings(text: string): Place | undefined {
 function indexReading(text: string, candidate: Place): [number, number] {
   let first = -1;
   let length = 0;
-  for (const reading of placeReadings) {
-    if (reading.word !== candidate.word) continue;
+  for (const reading of readingsByWord.get(candidate.word) ?? []) {
     for (const form of [reading.kana, reading.romaji, ...(placeReadingAliases[reading.word] ?? [])]) {
       const isKana = form === reading.kana;
       for (let from = 0; ; ) {
