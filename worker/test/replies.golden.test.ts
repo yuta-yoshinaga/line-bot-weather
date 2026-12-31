@@ -17,7 +17,7 @@ interface Case {
   sends: { body: unknown }[];
 }
 const golden: { weather: Record<string, { current: Answer; forecast: Answer }>; cases: Case[] } = JSON.parse(
-  readFileSync(new URL("./golden/replies.json", import.meta.url), "utf8"),
+  readFileSync(`${import.meta.dirname}/golden/replies.json`, "utf8"),
 );
 
 beforeEach(() => {

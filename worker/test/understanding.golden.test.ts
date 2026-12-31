@@ -23,11 +23,11 @@ interface Case {
   resolved: string[];
 }
 const golden: { clocks: string[]; cases: Case[] } = JSON.parse(
-  readFileSync(new URL("./golden/understanding.json", import.meta.url), "utf8"),
+  readFileSync(`${import.meta.dirname}/golden/understanding.json`, "utf8"),
 );
 
 function compare(actual: (c: Case) => unknown, expected: (c: Case) => unknown) {
-  expect(golden.cases.length).toBe(2966);
+  expect(golden.cases.length).toBe(3024);
   const wrong = golden.cases
     .map((c) => ({ text: c.text, actual: actual(c), expected: expected(c) }))
     .filter((r) => JSON.stringify(r.actual) !== JSON.stringify(r.expected));

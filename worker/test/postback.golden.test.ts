@@ -9,7 +9,7 @@ interface Case {
   isPlace: boolean;
   inputs: unknown;
 }
-const cases: Case[] = JSON.parse(readFileSync(new URL("./golden/postbacks.json", import.meta.url), "utf8"));
+const cases: Case[] = JSON.parse(readFileSync(`${import.meta.dirname}/golden/postbacks.json`, "utf8"));
 
 it("has every case", () => expect(cases.length).toBe(213));
 it.each(cases)("reads $data", (c) => {
