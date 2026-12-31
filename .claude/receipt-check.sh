@@ -28,22 +28,29 @@ check() { # check <name> <command...>
   local name=$1; shift
   "$@" >"$logs/$name.log" 2>&1 || touch "$logs/$name.failed"
 }
+worker_npm() { # worker_npm <npm script>
+  if [ ! -d worker/node_modules ]; then
+    echo 'worker/node_modules is missing; npm ci is required'
+    return 1
+  fi
+  (cd worker && npm run "$1")
+}
 
 check format format
 check vet go vet ./...
 if [ "$mode" != quick ]; then
   # Two lanes: fast enough to wait for, light enough to share the machine.
-  { check test go test ./...; check coverage bash .claude/skills/coverage-gate/scripts/coverage-gate.sh "$base"; } &
+  { check test go test ./...; check coverage bash .claude/skills/coverage-gate/scripts/coverage-gate.sh "$base"; check worker-check worker_npm check; check worker-typecheck worker_npm typecheck; check worker-coverage worker_npm coverage; } &
   { check lint golangci-lint run --allow-parallel-runners --concurrency 2 ./...; check smoke bash .github/scripts/smoke.sh; check hooks hooks; } &
   wait
 fi
 
 failed=0
-for name in format vet test coverage lint smoke hooks; do
+for name in format vet test coverage worker-check worker-typecheck worker-coverage lint smoke hooks; do
   [ -e "$logs/$name.failed" ] || continue
   failed=1
   printf 'FAILED %s: ' "$name"
-  { grep -m1 -E -- '--- FAIL|FAIL|\.go:[0-9]+|not formatted|smoke test:' "$logs/$name.log" || tail -n 1 "$logs/$name.log"; } | cut -c1-300
+  { grep -m1 -E -- '--- FAIL|FAIL|\.go:[0-9]+|not formatted|smoke test:|npm ci is required|error TS|✖|×|ERROR:' "$logs/$name.log" || tail -n 1 "$logs/$name.log"; } | cut -c1-300
 done
 [ "$failed" -eq 0 ] && echo 'receipt check: ok'
 exit "$failed"

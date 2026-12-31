@@ -6,6 +6,7 @@
     "check": "biome check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "dev": "wrangler dev"
   },
   "devDependencies": {

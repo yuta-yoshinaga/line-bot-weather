@@ -16,6 +16,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  worker:
+    name: Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: Check formatting and lint
+        working-directory: worker
+        run: npm run check
+
+      - name: Typecheck
+        working-directory: worker
+        run: npm run typecheck
+
+      - name: Coverage
+        working-directory: worker
+        run: npm run coverage
+
+      - name: Wrangler dry run
+        working-directory: worker
+        run: |
+          npx wrangler deploy --dry-run --env=""
+          npx wrangler deploy --dry-run --env production
+
   test-hooks:
     name: Hook Tests
     runs-on: ubuntu-latest
