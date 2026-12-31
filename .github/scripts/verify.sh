@@ -4,8 +4,8 @@
 # LINE には何も送らない。天気 API は / の確認で呼ばれる (5 分以内なら使い回し)。
 set -uo pipefail
 case "${1:-}" in
-  dev) base=https://line-bot-weather-dev.onrender.com ;;
-  prod) base=https://line-bot-weather-zif0.onrender.com ;;
+  dev) base=https://line-bot-weather-dev.yuta-yoshinaga.workers.dev ;;
+  prod) base=https://line-bot-weather.yuta-yoshinaga.workers.dev ;;
   http://* | https://*) base=${1%/} ;;
   *) echo "usage: $0 dev|prod|<URL>" >&2; exit 2 ;;
 esac
@@ -35,8 +35,8 @@ check() { # check <name> <expected status> <expected text at the start, or empty
     echo "ok  $name"
   fi
 }
-# 無料プランは止まっていることがあるので、起きるまで最大 2 分待つ
-curl -s -o /dev/null -D "$headers" --max-time 120 "$base/healthz"
+# Worker の起動確認は最大 20 秒待つ
+curl -s -o /dev/null -D "$headers" --max-time 20 "$base/healthz"
 stop_if_challenged
 check '/healthz' 200 ok "$base/healthz"
 check '/ (weather)' 200 '東京都の現在の天気は' "$base/"

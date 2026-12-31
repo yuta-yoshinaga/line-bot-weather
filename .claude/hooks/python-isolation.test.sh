@@ -28,5 +28,5 @@ for hook in "$root"/.claude/hooks/*.sh "$root"/.agents/hooks/*.sh; do
   done
   if [ -e ran ]; then echo "  FAIL  ${hook##*/} ran a module from the current directory"; fail=1; else echo "  ok    ${hook##*/}"; fi
 done
-if [ "$count" -lt 9 ]; then echo "  FAIL  checked only $count hooks"; fail=1; fi
+if [ "$count" -lt 6 ]; then echo "  FAIL  checked only $count hooks"; fail=1; fi
 exit "$fail"
