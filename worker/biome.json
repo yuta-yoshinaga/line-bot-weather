@@ -1,0 +1,5 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": { "includes": ["**", "!node_modules", "!.wrangler", "!test/golden"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 110 }
+}
