@@ -99,10 +99,12 @@ The files listed in `.claude/hooks/shared-hooks.manifest` and `scripts/shared-ho
 
 ## CI
 
-The required status checks are `Lint`, `Tests`, and `Hook Tests`. Lint installs Worker npm dependencies and runs check and typecheck. Tests installs dependencies, runs coverage, and performs development and production Wrangler dry runs. Hook Tests checks shared copies and runs local hook tests. CodeQL analyzes JavaScript and TypeScript without a build. Pushing or merging does not deploy a Worker.
+The required status checks are `Lint`, `Tests`, and `Hook Tests`. Lint installs Worker npm dependencies and runs check and typecheck. Tests installs dependencies, runs coverage, and performs development and production Wrangler dry runs. Hook Tests checks shared copies and runs local hook tests. CodeQL analyzes JavaScript and TypeScript without a build. After a push to `develop` or `master`, the `Deploy` job runs once those three pass.
 
-## Manual deployment and CPU limit
+## Deployment and CPU limit
 
-Deploy by hand from `worker/`: `npx wrangler deploy --env=""` for development and `npx wrangler deploy --env production` for production. Verify a deployment with `bash .github/scripts/verify.sh dev` or `prod` from the repository root. A push or merge alone does not deploy.
+A push or merge to `develop` deploys development, and a push to `master` deploys production. The `Deploy` job reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the GitHub environment `cloudflare`, which only those two branches can use. It skips a commit that is no longer the newest on its branch, and it runs `verify.sh` afterwards.
+
+To deploy by hand from `worker/`: `npx wrangler deploy --env=""` for development and `npx wrangler deploy --env production` for production. Verify a deployment with `bash .github/scripts/verify.sh dev` or `prod` from the repository root.
 
 The Workers free plan allows 10 ms of CPU time per request. Keep regular expressions free of nested repetition and avoid walking whole tables for each message. `warmUp.ts` runs the reply code at startup, which is not counted against the request; add new reply paths to it.

@@ -145,7 +145,9 @@ worker/src/index.ts → app.ts → lineEvents.ts → weatherInteractor.ts
 
 ## デプロイ
 
-Cloudflare Workers へは手動でデプロイします。push や merge ではデプロイされません。`worker/` から実行してください。
+CI が通ると、Cloudflare Workers へ自動でデプロイされます。`develop` は開発環境、`master` は本番環境です。
+
+秘密の値の登録や、手動でのデプロイは `worker/` から実行します。
 
 ```sh
 npx wrangler secret put APPID --env=""             # CHANNEL_SECRET と CHANNEL_TOKEN も同じように登録
@@ -156,7 +158,7 @@ npx wrangler deploy --env production      # 本番環境
 
 秘密の値は開発・本番それぞれに登録します。CPU 使用時間は Workers の無料プランで 1 リクエストあたり 10 ms です。正規表現に入れ子の繰り返しを避け、起動時や地名検索で大きな表全体を何度も走査しないでください。
 
-`master` に push すると、バージョンのタグと [GitHub Release](https://github.com/yuta-yoshinaga/line-bot-weather/releases) が自動で作られます。Worker は反映されません。
+`master` に push すると、バージョンのタグと [GitHub Release](https://github.com/yuta-yoshinaga/line-bot-weather/releases) が自動で作られ、本番の Worker も更新されます。
 
 ## コントリビュート
 
