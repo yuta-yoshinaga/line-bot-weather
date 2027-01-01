@@ -88,7 +88,7 @@ Always run `git commit` standalone; never chain it with `git add` using `&&`, be
 | Worker TypeScript formatter | After Write/Edit/MultiEdit of a `worker/**/*.ts` file, runs `worker/node_modules/.bin/biome format --write` when Biome is installed. |
 | Agent Git safety guard | Blocks destructive Git commands listed in `.agents/rules/00-contract.md`. |
 
-The files listed in `.claude/hooks/shared-hooks.manifest` and `scripts/shared-hooks.*` are copies from `go_trumpcards`; change those copies in their source repository, not here. `scripts/shared-hooks.sh check` verifies them and needs network access. CI's Hook Tests job runs the local hook tests and that comparison.
+The files listed in `.claude/hooks/shared-hooks.manifest` and `scripts/shared-hooks.*` are copies from `repo-standards`; change those copies in their source repository, not here. `scripts/shared-hooks.sh check` verifies them and needs network access. CI's Hook Tests job runs the local hook tests and that comparison.
 
 ## Git
 
